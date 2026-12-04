@@ -2,13 +2,11 @@ package com.qunking.qunview
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.projection.MediaProjectionManager
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
@@ -16,7 +14,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -24,8 +21,9 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : ComponentActivity() {
     private var receiverRegistered = false
+    private var activityResumed = false
+    private val shownViewerRequests = mutableSetOf<String>()
     private var startAfterAccessibilitySettings = false
-    private var pendingStartAfterNotificationPermission = false
     private var allowRemoteAssistanceForSession = false
     private var allowLocationForSession = false
     private var locationPermissionRequested = false
@@ -40,16 +38,6 @@ class MainActivity : ComponentActivity() {
         continueStartFlow()
     }
 
-    private val notificationPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val continueStarting = pendingStartAfterNotificationPermission
-        pendingStartAfterNotificationPermission = false
-        if (continueStarting) {
-            if (granted) continueStartFlow() else showNotificationPermissionRequired()
-        }
-    }
-
     private val serviceEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -60,6 +48,10 @@ class MainActivity : ComponentActivity() {
                 }
                 ScreenShareService.ACTION_SHARING_STARTED,
                 ScreenShareService.ACTION_SHARING_STOPPED -> refreshMainButton()
+                ScreenShareService.ACTION_VIEWER_REQUEST -> {
+                    val viewerId = intent.getStringExtra(ScreenShareService.EXTRA_VIEWER_ID) ?: return
+                    if (activityResumed) showViewerApproval(viewerId)
+                }
                 ScreenShareService.ACTION_ERROR -> {
                     val message = intent.getStringExtra(ScreenShareService.EXTRA_ERROR) ?: "Screen sharing could not start."
                     AlertDialog.Builder(this@MainActivity).setTitle("QunView").setMessage(message).setPositiveButton("OK", null).show()
@@ -103,7 +95,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { toggleRemoteAssistance() }
         }
         val status = TextView(this).apply {
-            text = "Approve or deny each viewer from their notification. You can stop sharing at any time."
+            text = "Approve each viewer in the app or from a notification. Keep QunView open if notifications are disabled. You can stop sharing at any time."
             textSize = 14f
             setPadding(24, 12, 24, 12)
         }
@@ -133,6 +125,7 @@ class MainActivity : ComponentActivity() {
             addAction(ScreenShareService.ACTION_ERROR)
             addAction(ScreenShareService.ACTION_SHARING_STARTED)
             addAction(ScreenShareService.ACTION_SHARING_STOPPED)
+            addAction(ScreenShareService.ACTION_VIEWER_REQUEST)
         }
         ContextCompat.registerReceiver(this, serviceEvents, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
@@ -200,45 +193,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginStartFlow() {
-        // Viewer approval and the persistent Stop action are notification-based.
-        // Do not start a session on Android 13+ when those controls cannot be shown.
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            pendingStartAfterNotificationPermission = true
-            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            return
-        }
+        // Notifications are optional. Viewer requests are still explicitly approved in-app
+        // while QunView is visible; never auto-approve when the app is in the background.
         continueStartFlow()
     }
 
-    private fun areRequiredNotificationsEnabled(): Boolean {
-        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(NotificationManager::class.java)
-            val viewerChannel = manager.getNotificationChannel(ScreenShareService.REQUEST_CHANNEL_ID)
-            val sharingChannel = manager.getNotificationChannel(ScreenShareService.CHANNEL_ID)
-            if (viewerChannel?.importance == NotificationManager.IMPORTANCE_NONE ||
-                sharingChannel?.importance == NotificationManager.IMPORTANCE_NONE) return false
-        }
-        return true
-    }
-
-    private fun showNotificationPermissionRequired() {
-        AlertDialog.Builder(this)
-            .setTitle("Notifications are required")
-            .setMessage("QunView needs notifications to show viewer approval requests and the Stop sharing control while the app is in the background. Allow notifications in Android App Settings, then tap Start sharing again.")
-            .setPositiveButton("Open app settings") { _, _ ->
-                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
     private fun continueStartFlow() {
-        if (!areRequiredNotificationsEnabled()) {
-            showNotificationPermissionRequired()
-            return
-        }
         if (!locationPermissionRequested) {
             val fine = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
             val coarse = checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -308,6 +268,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        activityResumed = true
         refreshMainButton()
         if (startAfterAccessibilitySettings) {
             startAfterAccessibilitySettings = false
@@ -341,6 +302,35 @@ class MainActivity : ComponentActivity() {
             putExtra(Intent.EXTRA_TEXT, "View my QunView screen (with my permission): " + link)
         }
         startActivity(Intent.createChooser(share, "Share QunView link"))
+    }
+
+    override fun onPause() {
+        activityResumed = false
+        super.onPause()
+    }
+
+    private fun showViewerApproval(viewerId: String) {
+        if (!shownViewerRequests.add(viewerId)) return
+        val remoteEnabled = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
+            .getBoolean("remote_assistance_enabled", false) && isAccessibilityServiceEnabled()
+        val access = if (remoteEnabled) {
+            "They may also use Back, Home, Tap and Swipe because Remote Assistance is enabled."
+        } else {
+            "This request is for screen viewing only."
+        }
+        AlertDialog.Builder(this)
+            .setTitle("QunView viewer request")
+            .setMessage("A viewer is requesting access. $access Only allow someone you trust.")
+            .setPositiveButton("Allow") { _, _ -> sendViewerDecision(ScreenShareService.ACTION_APPROVE_VIEWER, viewerId) }
+            .setNegativeButton("Deny") { _, _ -> sendViewerDecision(ScreenShareService.ACTION_DENY_VIEWER, viewerId) }
+            .setOnCancelListener { sendViewerDecision(ScreenShareService.ACTION_DENY_VIEWER, viewerId) }
+            .show()
+    }
+
+    private fun sendViewerDecision(action: String, viewerId: String) {
+        shownViewerRequests.remove(viewerId)
+        startService(Intent(this, ScreenShareService::class.java).setAction(action)
+            .putExtra(ScreenShareService.EXTRA_VIEWER_ID, viewerId))
     }
 
     override fun onDestroy() {
