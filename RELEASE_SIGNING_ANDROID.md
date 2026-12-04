@@ -1,25 +1,41 @@
 # QunView permanent Android release key
 
-The permanent signing key is generated once by the GitHub Actions workflow. Its private JKS file and Base64 representation are stored only inside an AES-256-encrypted GPG archive uploaded as a short-lived GitHub Actions artifact. The password is the repository secret `QUNVIEW_KEYSTORE_PASSWORD`. Never send the password, JKS, or Base64 key to ChatGPT, issues, commits, or messages.
+QunView's release workflow signs APKs with one permanent Android keystore. The repository Actions secrets are:
+- `QUNVIEW_KEYSTORE_PASSWORD`: the keystore password.
+- `QUNVIEW_KEYSTORE_BASE64`: the complete Base64-encoded JKS file.
 
-## One-time key generation
+Never send either secret, the JKS file, or its Base64 contents in chat, issues, commits, or public files.
 
-1. Add repository secret `QUNVIEW_KEYSTORE_PASSWORD` with a strong unique password and keep it safely.
-2. Run **Actions → Create encrypted QunView release key → Run workflow** on `main` once.
-3. Confirm the `create-key` job succeeds and the artifact `qunview-encrypted-release-key` is present.
-4. Keep the artifact available until the signed APK workflow has successfully used it. The artifact expires after 90 days.
+## One-time key setup
 
-The artifact download from GitHub is an outer ZIP. Inside it is `qunview-release-key-AES256.tar.gz.gpg`. The inner file is a GPG symmetric AES-256 encrypted tar archive, NOT an encrypted ZIP. The release workflow decrypts it on a temporary GitHub runner using the repository password secret, extracts the JKS, validates its alias, builds the APK, verifies its signature, and deletes temporary key files.
+1. Confirm the repository Actions secret `QUNVIEW_KEYSTORE_PASSWORD` exists. Use the same strong password chosen when creating the key.
+2. Run **Actions → Create encrypted QunView release key → Run workflow** once.
+3. Download the `qunview-encrypted-release-key` artifact and keep it private. The artifact is retained for 90 days.
+4. The downloaded artifact is an outer ZIP. Extract it to find `qunview-release-key-AES256.tar.gz.gpg`. This inner file is a GPG symmetric AES-256 encrypted tar archive, not a ZIP.
+5. Decrypt the inner archive locally with the same `QUNVIEW_KEYSTORE_PASSWORD`. The archive contains the JKS and `QUNVIEW_KEYSTORE_BASE64.txt`.
+6. Add the complete contents of `QUNVIEW_KEYSTORE_BASE64.txt` as the repository Actions secret named `QUNVIEW_KEYSTORE_BASE64`.
+7. Keep a private offline backup of the JKS and store its password separately. Do not regenerate the key after any APK has been distributed.
 
-## Build the permanent-key signed APK
+The key-generation workflow creates the encrypted backup; it does not automatically configure the persistent Base64 repository secret. The repository owner must add that secret once. Do not paste the key or password into ChatGPT.
 
-After the key-generation workflow succeeds, run **Actions → Signed Android release APK → Run workflow**. The workflow automatically locates the latest successful key-generation artifact, decrypts it on the runner, signs the APK, verifies the signature with `apksigner`, and uploads `qunview-signed-release-apk`.
+## Create a signed release APK
 
-No Base64, alias, or key-password secrets need to be copied manually. The alias is `qunview-release`, and the keystore/key password is the value already stored in `QUNVIEW_KEYSTORE_PASSWORD`.
+After both repository secrets are configured, open **Actions → Signed Android release APK → Run workflow** on `main`. Alternatively, push a version tag beginning with `v`.
 
-## Important security and release notes
+The workflow:
+- checks both secrets are present;
+- decodes the JKS on a temporary GitHub-hosted runner;
+- verifies the `qunview-release` alias and password;
+- builds and signs the release APK;
+- verifies the APK signature with `apksigner`;
+- uploads `qunview-signed-release-apk` for 90 days and publishes a GitHub Release;
+- removes the temporary JKS from the runner.
 
-- Do not run key generation again once a key artifact has been successfully created and used. A newly generated key would not match the installed app's signing identity.
-- Keep the password backed up separately. The encrypted artifact is temporary (90-day retention); it is not a permanent backup. Download and retain the encrypted artifact in a private, secure location if you want an offline backup.
-- The private key is generated and decrypted on GitHub-hosted runners. This is convenient but means you are trusting GitHub Actions as the temporary key-handling environment.
-- The signed APK is not ready for public release until real two-device testing and Play Protect review are complete.
+If either secret is missing or invalid, signing fails. The workflow does not generate or replace the permanent key.
+
+## Security and release readiness
+
+- The encrypted Actions artifact expires after 90 days. It is not a permanent backup.
+- GitHub-hosted runners temporarily handle the decoded key during signing; this means trusting GitHub Actions as the key-handling environment.
+- Never publish the APK until the two-Android-device checklist in `DEPLOYMENT.md` has passed and the Play Protect warning has been reviewed.
+- A successful CI build or signature check does not prove screen sharing, viewer approval, notifications, Accessibility controls, or WebRTC work on real phones.
