@@ -7,7 +7,6 @@ on:
       - "v*"
 
 permissions:
-  actions: read
   contents: write
 
 jobs:
@@ -16,6 +15,7 @@ jobs:
     env:
       QUNVIEW_VERSION_CODE: ${{ github.run_number }}
       KEY_PASSWORD: ${{ secrets.QUNVIEW_KEYSTORE_PASSWORD }}
+      KEYSTORE_BASE64: ${{ secrets.QUNVIEW_KEYSTORE_BASE64 }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -31,25 +31,17 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Retrieve latest successful encrypted permanent key artifact
+      - name: Restore and validate permanent signing key from repository secrets
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test -n "$KEY_PASSWORD" || { echo "::error::Missing QUNVIEW_KEYSTORE_PASSWORD repository secret."; exit 1; }
-          run_id="$(gh run list --workflow create-release-key.yml --status success --limit 10 --json databaseId,createdAt --jq 'sort_by(.createdAt) | last | .databaseId')"
-          test -n "$run_id" && test "$run_id" != "null"
-          gh run download "$run_id" --name qunview-encrypted-release-key --dir "$RUNNER_TEMP/qunview-encrypted"
-          encrypted="$(find "$RUNNER_TEMP/qunview-encrypted" -type f -name '*.gpg' -print -quit)"
-          test -n "$encrypted"
-          gpg --batch --yes --pinentry-mode loopback --passphrase "$KEY_PASSWORD" --decrypt --output "$RUNNER_TEMP/qunview-key.tar.gz" "$encrypted"
-          mkdir -p "$RUNNER_TEMP/qunview-key"
-          tar -xzf "$RUNNER_TEMP/qunview-key.tar.gz" -C "$RUNNER_TEMP/qunview-key"
-          test -s "$RUNNER_TEMP/qunview-key/qunview-release.jks"
-          test -s "$RUNNER_TEMP/qunview-key/QUNVIEW_KEYSTORE_BASE64.txt"
-          keytool -list -keystore "$RUNNER_TEMP/qunview-key/qunview-release.jks" -alias qunview-release -storepass "$KEY_PASSWORD"
-          echo "QUNVIEW_KEYSTORE_PATH=$RUNNER_TEMP/qunview-key/qunview-release.jks" >> "$GITHUB_ENV"
+          test -n "$KEYSTORE_BASE64" || { echo "::error::Missing QUNVIEW_KEYSTORE_BASE64 repository secret. Follow RELEASE_SIGNING_ANDROID.md."; exit 1; }
+          key="$RUNNER_TEMP/qunview-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          test -s "$key"
+          keytool -list -keystore "$key" -alias qunview-release -storepass "$KEY_PASSWORD"
+          echo "QUNVIEW_KEYSTORE_PATH=$key" >> "$GITHUB_ENV"
           echo "QUNVIEW_KEY_ALIAS=qunview-release" >> "$GITHUB_ENV"
           echo "QUNVIEW_KEYSTORE_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
           echo "QUNVIEW_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
@@ -92,4 +84,4 @@ jobs:
 
       - name: Remove temporary signing key
         if: always()
-        run: rm -rf "$RUNNER_TEMP/qunview-key" "$RUNNER_TEMP/qunview-encrypted" "$RUNNER_TEMP/qunview-key.tar.gz"
+        run: rm -f "$RUNNER_TEMP/qunview-release.jks"
