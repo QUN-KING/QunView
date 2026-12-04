@@ -41,6 +41,7 @@ class WebRtcScreenStreamer(
     private val projectionPermission: Intent,
     @Volatile private var allowRemoteAssistance: Boolean,
     private val allowLocation: Boolean,
+    private val allowMicrophone: Boolean,
     private val onSessionReady: (String) -> Unit,
     private val onError: (String) -> Unit,
     private val onViewerRequest: (String) -> Unit,
@@ -71,6 +72,8 @@ class WebRtcScreenStreamer(
     private var capturer: ScreenCapturerAndroid? = null
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
+    private var microphoneSource: org.webrtc.AudioSource? = null
+    private var microphoneTrack: org.webrtc.AudioTrack? = null
     private var egl: EglBase? = null
     private var textureHelper: SurfaceTextureHelper? = null
     private var sessionId: String? = null
@@ -172,6 +175,17 @@ class WebRtcScreenStreamer(
         capturer!!.startCapture(720, 1280, 15)
         videoTrack = factory!!.createVideoTrack("QunViewScreenTrack", videoSource)
         videoTrack!!.setEnabled(true)
+        if (allowMicrophone && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                microphoneSource = factory!!.createAudioSource(MediaConstraints())
+                microphoneTrack = factory!!.createAudioTrack("QunViewMicrophoneTrack", microphoneSource)
+                microphoneTrack!!.setEnabled(true)
+            } catch (error: Exception) {
+                Log.w(TAG, "Optional microphone capture unavailable; screen sharing continues", error)
+                microphoneTrack?.dispose(); microphoneTrack = null
+                microphoneSource?.dispose(); microphoneSource = null
+            }
+        }
     }
 
     private fun fetchIceServers(): List<PeerConnection.IceServer> =
@@ -211,6 +225,7 @@ class WebRtcScreenStreamer(
         connection = ViewerConnection(peer)
         viewers[viewerId] = connection
         peer.addTrack(videoTrack, listOf("QunViewScreenStream"))
+        microphoneTrack?.let { peer.addTrack(it, listOf("QunViewMicrophoneStream")) }
         val observedControlChannel = peer.createDataChannel("qunview-control", DataChannel.Init())
         connection.controlChannel = observedControlChannel
         observedControlChannel.registerObserver(object : DataChannel.Observer {
@@ -506,6 +521,8 @@ class WebRtcScreenStreamer(
         try { capturer?.stopCapture() } catch (error: Exception) { Log.w(TAG, "Capture already stopped", error) }
         capturer?.dispose(); capturer = null
         videoTrack?.dispose(); videoTrack = null
+        microphoneTrack?.dispose(); microphoneTrack = null
+        microphoneSource?.dispose(); microphoneSource = null
         videoSource?.dispose(); videoSource = null
         textureHelper?.dispose(); textureHelper = null
         factory?.dispose(); factory = null
