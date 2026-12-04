@@ -152,15 +152,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleRemoteAssistance() {
-        if (ScreenShareService.isActive) {
-            AlertDialog.Builder(this)
-                .setTitle("Sharing is active")
-                .setMessage("Stop sharing before changing Remote Assistance. The new setting will apply to the next session.")
-                .setPositiveButton("Stop sharing") { _, _ -> stopScreenSharing() }
-                .setNegativeButton("Cancel", null)
-                .show()
-            return
-        }
         val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
         val currentlyEnabled = preferences.getBoolean("remote_assistance_enabled", false)
         if (currentlyEnabled && !isAccessibilityServiceEnabled()) {
@@ -180,6 +171,7 @@ class MainActivity : ComponentActivity() {
         }
         if (currentlyEnabled) {
             preferences.edit().putBoolean("remote_assistance_enabled", false).apply()
+            ScreenShareService.setRemoteAssistanceEnabled(false)
             refreshMainButton()
             return
         }
@@ -190,6 +182,7 @@ class MainActivity : ComponentActivity() {
                 preferences.edit().putBoolean("remote_assistance_disclosure_v1_accepted", true)
                     .putBoolean("remote_assistance_enabled", true).apply()
                 if (isAccessibilityServiceEnabled()) {
+                    ScreenShareService.setRemoteAssistanceEnabled(true)
                     refreshMainButton()
                 } else {
                     startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
