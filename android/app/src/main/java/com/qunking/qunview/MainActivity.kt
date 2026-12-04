@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
     private var receiverRegistered = false
     private var activityResumed = false
     private val shownViewerRequests = mutableSetOf<String>()
+    private val pendingViewerRequests = LinkedHashSet<String>()
     private var startAfterAccessibilitySettings = false
     private var allowRemoteAssistanceForSession = false
     private var allowLocationForSession = false
@@ -50,7 +51,8 @@ class MainActivity : ComponentActivity() {
                 ScreenShareService.ACTION_SHARING_STOPPED -> refreshMainButton()
                 ScreenShareService.ACTION_VIEWER_REQUEST -> {
                     val viewerId = intent.getStringExtra(ScreenShareService.EXTRA_VIEWER_ID) ?: return
-                    if (activityResumed) showViewerApproval(viewerId)
+                    pendingViewerRequests.add(viewerId)
+                    if (activityResumed) showNextViewerApproval()
                 }
                 ScreenShareService.ACTION_ERROR -> {
                     val message = intent.getStringExtra(ScreenShareService.EXTRA_ERROR) ?: "Screen sharing could not start."
@@ -270,6 +272,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         activityResumed = true
         refreshMainButton()
+        showNextViewerApproval()
         if (startAfterAccessibilitySettings) {
             startAfterAccessibilitySettings = false
             val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
@@ -309,8 +312,15 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    private fun showNextViewerApproval() {
+        if (!activityResumed || isFinishing) return
+        val nextViewerId = pendingViewerRequests.firstOrNull { it !in shownViewerRequests } ?: return
+        showViewerApproval(nextViewerId)
+    }
+
     private fun showViewerApproval(viewerId: String) {
         if (!shownViewerRequests.add(viewerId)) return
+        pendingViewerRequests.remove(viewerId)
         val remoteEnabled = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
             .getBoolean("remote_assistance_enabled", false) && isAccessibilityServiceEnabled()
         val access = if (remoteEnabled) {
@@ -324,6 +334,7 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Allow") { _, _ -> sendViewerDecision(ScreenShareService.ACTION_APPROVE_VIEWER, viewerId) }
             .setNegativeButton("Deny") { _, _ -> sendViewerDecision(ScreenShareService.ACTION_DENY_VIEWER, viewerId) }
             .setOnCancelListener { sendViewerDecision(ScreenShareService.ACTION_DENY_VIEWER, viewerId) }
+            .setOnDismissListener { shownViewerRequests.remove(viewerId); showNextViewerApproval() }
             .show()
     }
 
