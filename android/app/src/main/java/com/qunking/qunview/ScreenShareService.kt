@@ -25,6 +25,11 @@ class ScreenShareService : Service() {
     fun revokeRemoteControlForAccessibilityChange() {
         streamer?.denyRemoteControl()
     }
+
+    fun setRemoteAssistanceEnabled(enabled: Boolean) {
+        remoteAssistanceForSession = enabled
+        streamer?.setRemoteAssistanceEnabled(enabled)
+    }
     private val pendingViewerIds = ConcurrentHashMap.newKeySet<String>()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -220,6 +225,10 @@ class ScreenShareService : Service() {
 
         fun revokeRemoteControlForAccessibilityChange() {
             activeInstance?.revokeRemoteControlForAccessibilityChange()
+        }
+
+        fun setRemoteAssistanceEnabled(enabled: Boolean) {
+            activeInstance?.setRemoteAssistanceEnabled(enabled)
         }
 
         @Volatile var isActive = false
