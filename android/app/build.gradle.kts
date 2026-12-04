@@ -10,11 +10,13 @@ val releaseSigningReady = listOf(
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
 
-// Debug builds keep the baseline version. Release workflow supplies a monotonically increasing code.
+// Debug builds keep the baseline version. Release workflow supplies unique version values.
 val buildVersionCode = System.getenv("QUNVIEW_VERSION_CODE")?.toIntOrNull()?.takeIf { it > 0 } ?: 1
-val buildVersionName = System.getenv("GITHUB_REF_NAME")
-    ?.takeIf { it.startsWith("v") && it.length > 1 }
-    ?.removePrefix("v")
+val buildVersionName = System.getenv("QUNVIEW_VERSION_NAME")
+    ?.takeIf { it.isNotBlank() }
+    ?: System.getenv("GITHUB_REF_NAME")
+        ?.takeIf { it.startsWith("v") && it.length > 1 }
+        ?.removePrefix("v")
     ?: "0.1.0"
 
 android {
