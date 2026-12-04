@@ -83,12 +83,12 @@ The current repository uses the **Create encrypted QunView release key** workflo
 1. In GitHub, open **Settings → Secrets and variables → Actions** and add only `QUNVIEW_KEYSTORE_PASSWORD` with a strong, unique password. Keep a secure offline copy of that password.
 2. Open **Actions → Create encrypted QunView release key → Run workflow** on `main`.
 3. Confirm the `create-key` job succeeds and creates the `qunview-encrypted-release-key` artifact.
-4. Download and securely retain the encrypted artifact before its 7-day GitHub Actions retention expires. Do not share the artifact or password.
+4. Download and securely retain the encrypted artifact before its 90-day GitHub Actions retention expires. Do not share the artifact or password.
 5. Open **Actions → Signed Android release APK → Run workflow**. It finds the latest successful key-generation artifact, decrypts it on the runner, signs the APK, verifies the signature, uploads the APK artifact, and publishes a GitHub Release download.
 
 The key alias is `qunview-release`; the key password and keystore password are both the value in `QUNVIEW_KEYSTORE_PASSWORD`. Never regenerate the key after using it to sign a distributed APK: a different key cannot update an installation signed by the original key.
 
-**Repeat-release limitation:** the current signing workflow retrieves the key from a GitHub Actions artifact with only 7-day retention. An offline backup is important, but the workflow does not currently restore that backup automatically. Therefore, long-term repeat signing is not yet solved after the artifact expires. Do not distribute a public release until durable, tested key recovery/storage is in place.
+**Repeat-release limitation:** the current signing workflow retrieves the key from a GitHub Actions artifact with only 90-day retention. An offline backup is important, but the workflow does not currently restore that backup automatically. Therefore, long-term repeat signing is not yet solved after the artifact expires. Do not distribute a public release until durable, tested key recovery/storage is in place.
 
 ## Live deployment smoke check
 
