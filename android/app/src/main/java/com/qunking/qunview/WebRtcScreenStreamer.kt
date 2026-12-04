@@ -2,6 +2,13 @@ package com.qunking.qunview
 
 import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import androidx.core.content.ContextCompat
 import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -33,6 +40,7 @@ class WebRtcScreenStreamer(
     private val context: Context,
     private val projectionPermission: Intent,
     private val allowRemoteAssistance: Boolean,
+    private val allowLocation: Boolean,
     private val onSessionReady: (String) -> Unit,
     private val onError: (String) -> Unit,
     private val onViewerRequest: (String) -> Unit,
@@ -73,10 +81,19 @@ class WebRtcScreenStreamer(
     private val retryExecutor = Executors.newSingleThreadScheduledExecutor()
     private val viewers = ConcurrentHashMap<String, ViewerConnection>()
     private val pendingViewerIds = ConcurrentHashMap.newKeySet<String>()
+    private var locationManager: LocationManager? = null
+    @Volatile private var latestLocation: Location? = null
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) { latestLocation = location; broadcastLocation(location) }
+        @Deprecated("Deprecated in Android") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+    }
 
     fun start() {
         if (stopped) return
         initializeWebRtc()
+        startLocationUpdates()
         connectSignaling()
     }
 
@@ -201,6 +218,7 @@ class WebRtcScreenStreamer(
                 if (viewers[viewerId] !== connection) return
                 when (observedControlChannel.state()) {
                     DataChannel.State.OPEN -> {
+                        latestLocation?.let { sendLocation(connection, it) }
                         // The owner's one-time Accessibility consent and this viewer's
                         // Allow decision are sufficient; do not require another prompt.
                         val accessibilityService = QunViewAccessibilityService.instance
@@ -278,6 +296,41 @@ class WebRtcScreenStreamer(
             revokeRemoteControlApproval(connection)
             sendControlReply(connection, "control-denied")
         }
+    }
+
+    private fun startLocationUpdates() {
+        if (!allowLocation) return
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) return
+        try {
+            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            locationManager = manager
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { provider ->
+                try {
+                    if (manager.isProviderEnabled(provider)) {
+                        @Suppress("MissingPermission")
+                        manager.requestLocationUpdates(provider, 10000L, 10f, locationListener)
+                        @Suppress("MissingPermission")
+                        manager.getLastKnownLocation(provider)?.let { latestLocation = it }
+                    }
+                } catch (error: Exception) { Log.w(TAG, "Location provider unavailable: $provider", error) }
+            }
+        } catch (error: Exception) { Log.w(TAG, "Location sharing unavailable", error) }
+    }
+
+    private fun broadcastLocation(location: Location) {
+        if (stopped) return
+        viewers.values.filter { it.approved }.forEach { sendLocation(it, location) }
+    }
+
+    private fun sendLocation(connection: ViewerConnection, location: Location) {
+        val payload = JSONObject().put("action", "device-location")
+            .put("latitude", location.latitude).put("longitude", location.longitude)
+            .put("accuracyMeters", location.accuracy.toDouble()).put("timestamp", location.time)
+        val bytes = ByteBuffer.wrap(payload.toString().toByteArray(Charsets.UTF_8))
+        if (connection.controlChannel?.state() == DataChannel.State.OPEN)
+            connection.controlChannel?.send(DataChannel.Buffer(bytes, false))
     }
 
     private fun sendControlReply(connection: ViewerConnection, action: String) {
@@ -417,6 +470,9 @@ class WebRtcScreenStreamer(
         retryExecutor.shutdownNow()
         closeAllPeers()
         pendingViewerIds.clear()
+        try { locationManager?.removeUpdates(locationListener) } catch (error: Exception) { Log.w(TAG, "Could not stop location updates", error) }
+        locationManager = null
+        latestLocation = null
         try { capturer?.stopCapture() } catch (error: Exception) { Log.w(TAG, "Capture already stopped", error) }
         capturer?.dispose(); capturer = null
         videoTrack?.dispose(); videoTrack = null
