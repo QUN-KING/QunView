@@ -34,7 +34,8 @@ class MainActivity : ComponentActivity() {
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         allowLocationForSession = result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true || result[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        continueStartFlowAfterLocation()
+        locationPermissionRequested = true
+        continueStartFlow()
     }
 
     private val notificationPermission = registerForActivityResult(
@@ -242,6 +243,12 @@ class MainActivity : ComponentActivity() {
             showNotificationPermissionRequired()
             return
         }
+        if (!locationPermissionRequested) {
+            val fine = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val coarse = checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (fine || coarse) { allowLocationForSession = true; locationPermissionRequested = true }
+            else { locationPermission.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)); return }
+        }
         val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
         // Require a one-time disclosure even for older installs with a previously saved choice.
         if (!preferences.getBoolean("remote_assistance_disclosure_v1_accepted", false)) {
@@ -252,7 +259,7 @@ class MainActivity : ComponentActivity() {
         requestScreenPermission()
     }
 
-    private fun continueStartFlowAfterLocation() {\n        val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)\n        if (!preferences.getBoolean("remote_assistance_disclosure_v1_accepted", false)) showRemoteAssistanceDisclosure() else {\n            allowRemoteAssistanceForSession = preferences.getBoolean("remote_assistance_enabled", false) && isAccessibilityServiceEnabled()\n            requestScreenPermission()\n        }\n    }\n\n    private fun showRemoteAssistanceDisclosure() {
+    private fun showRemoteAssistanceDisclosure() {
         AlertDialog.Builder(this)
             .setTitle("Remote Assistance — your control")
             .setMessage("If you enable Remote Assistance and allow a viewer request, that viewer can see your shared screen and use Back, Home, Tap and Swipe on your device. Only allow people you trust. You can deny each viewer request or stop sharing at any time. Android Accessibility access is required for these controls. QunView does not read screen text or save screen recordings. If you grant Location permission, your GPS coordinates are shared with each viewer you approve. You can deny Location permission and still share your screen.")
