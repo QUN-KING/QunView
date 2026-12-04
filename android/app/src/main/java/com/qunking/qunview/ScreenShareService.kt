@@ -97,7 +97,11 @@ class ScreenShareService : Service() {
             onError = { message ->
                 Log.w(TAG, "Temporary connection issue: " + message)
             },
-            onViewerRequest = { viewerId -> showViewerRequestNotification(viewerId) },
+            onViewerRequest = { viewerId ->
+                sendBroadcast(Intent(ACTION_VIEWER_REQUEST).setPackage(packageName)
+                    .putExtra(EXTRA_VIEWER_ID, viewerId))
+                showViewerRequestNotification(viewerId)
+            },
             onViewerLeft = { viewerId -> clearViewerRequest(viewerId) },
             onStopped = { clearAllViewerRequests(); clearSavedViewerLink(); stopSelf() }
         )
@@ -238,6 +242,7 @@ class ScreenShareService : Service() {
         const val ACTION_SHARING_STARTED = "com.qunking.qunview.SHARING_STARTED"
         const val ACTION_SHARING_STOPPED = "com.qunking.qunview.SHARING_STOPPED"
         const val ACTION_APPROVE_VIEWER = "com.qunking.qunview.APPROVE_VIEWER"
+        const val ACTION_VIEWER_REQUEST = "com.qunking.qunview.VIEWER_REQUEST"
         const val ACTION_DENY_VIEWER = "com.qunking.qunview.DENY_VIEWER"
         const val EXTRA_VIEWER_ID = "viewer_id"
         const val EXTRA_RESULT_CODE = "result_code"
