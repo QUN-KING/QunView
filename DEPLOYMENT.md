@@ -36,6 +36,7 @@ Then build and test the Android app.
 - Use only HTTPS/WSS. Do not put long-lived secrets in the Android app or viewer URL.
 - Verify Android MediaProjection consent, foreground notification behavior, stop/revoke handling, and app uninstall behavior on real devices.
 - Do not treat a successful APK build as proof that live screen sharing works. Test on two separate Android phones and different networks.
+- If microphone audio is enabled, verify the per-session **Allow microphone / Screen only** choice, Android permission prompt, live audio on the viewer, denial behavior, and that ending sharing stops microphone capture. Internal app playback audio is not implemented in this build.
 
 QunView does not record or save screen video. Optional remote assistance (Back, Home, tap, and swipe) is supported only when the device owner separately enables the QunView Accessibility service in Android settings. Screen viewing does not require enabling remote assistance.
 
