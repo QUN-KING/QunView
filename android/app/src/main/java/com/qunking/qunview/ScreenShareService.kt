@@ -68,8 +68,10 @@ class ScreenShareService : Service() {
         isActive = true
         sendBroadcast(Intent(ACTION_SHARING_STARTED).setPackage(packageName))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            val locationAllowed = intent?.getBooleanExtra(EXTRA_ALLOW_LOCATION, false) == true
+            val foregroundTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                (if (locationAllowed) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
+            startForeground(NOTIFICATION_ID, buildNotification(), foregroundTypes)
         } else {
             startForeground(NOTIFICATION_ID, buildNotification())
         }
