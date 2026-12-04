@@ -75,6 +75,7 @@ class ScreenShareService : Service() {
         }
 
         remoteAssistanceForSession = intent?.getBooleanExtra(EXTRA_ALLOW_REMOTE_ASSISTANCE, false) ?: false
+        val allowLocation = intent?.getBooleanExtra(EXTRA_ALLOW_LOCATION, false) ?: false
         streamer = WebRtcScreenStreamer(
             applicationContext,
             resultData,
@@ -229,7 +230,7 @@ class ScreenShareService : Service() {
         const val EXTRA_VIEWER_ID = "viewer_id"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
-        const val EXTRA_ALLOW_REMOTE_ASSISTANCE = "allow_remote_assistance"
+        const val EXTRA_ALLOW_REMOTE_ASSISTANCE = "allow_remote_assistance"\n        const val EXTRA_ALLOW_LOCATION = "allow_location"
         const val ACTION_SESSION_READY = "com.qunking.qunview.SESSION_READY"
         const val ACTION_ERROR = "com.qunking.qunview.SHARING_ERROR"
         const val EXTRA_VIEWER_LINK = "viewer_link"
