@@ -57,9 +57,9 @@ Complete this checklist on two physical Android phones before calling a release 
 - [ ] Request to view from the viewer phone; verify the sender can Allow and Deny independently.
 - [ ] Deny once and confirm no screen frames are shown; request again and Allow.
 - [ ] Confirm the viewer sees the live screen only after the sender allows it.
-- [ ] Request remote assistance; confirm it remains disabled until the sender separately approves it.
-- [ ] Verify Back, Home, tap, and swipe only work after remote-assistance approval.
-- [ ] Disable remote assistance from the sender notification and verify commands stop immediately.
+- [ ] Start a session with Remote Assistance enabled and Accessibility active; verify the viewer's controls become available only after the owner approves that viewer request (the notification explicitly warns that approval also permits Back, Home, Tap and Swipe).
+- [ ] Start a separate session with Remote Assistance disabled; verify the approved viewer remains view-only and cannot execute Back, Home, tap, or swipe.
+- [ ] While sharing, turn off Remote Assistance or disable the Accessibility service and verify remote commands are revoked immediately.
 - [ ] Stop screen sharing from the persistent Android notification and verify the viewer loses the stream.
 - [ ] Repeat with the sender app backgrounded, screen locked/unlocked, and viewer browser closed/reopened.
 - [ ] Test a Wi-Fi-to-mobile-data or other network change and reconnect behavior.
