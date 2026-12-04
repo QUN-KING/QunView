@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
     private var allowRemoteAssistanceForSession = false
     private var allowLocationForSession = false
     private var allowMicrophoneForSession = false
+    private var allowCameraForSession = false
     private var locationPermissionRequested = false
     private var mainButton: Button? = null
     private var remoteAssistanceButton: Button? = null
@@ -44,6 +45,13 @@ class MainActivity : ComponentActivity() {
         allowMicrophoneForSession = granted
         getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
             .putBoolean("microphone_permission_prompt_handled_v1", true).apply()
+        continueStartFlow()
+    }
+
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        allowCameraForSession = granted
+        getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
+            .putBoolean("camera_permission_prompt_handled_v1", true).apply()
         continueStartFlow()
     }
 
@@ -80,6 +88,7 @@ class MainActivity : ComponentActivity() {
                 putExtra(ScreenShareService.EXTRA_ALLOW_REMOTE_ASSISTANCE, allowRemoteAssistanceForSession)
                 putExtra(ScreenShareService.EXTRA_ALLOW_LOCATION, allowLocationForSession)
                 putExtra(ScreenShareService.EXTRA_ALLOW_MICROPHONE, allowMicrophoneForSession)
+                putExtra(ScreenShareService.EXTRA_ALLOW_CAMERA, allowCameraForSession)
             }
             startForegroundService(service)
             refreshMainButton()
@@ -244,6 +253,18 @@ class MainActivity : ComponentActivity() {
         } else {
             // Microphone is optional: denial never blocks screen sharing or remote assistance.
             allowMicrophoneForSession = false
+        }
+        val cameraGranted = checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val cameraPromptHandled = preferences.getBoolean("camera_permission_prompt_handled_v1", false)
+        if (cameraGranted) {
+            allowCameraForSession = true
+            preferences.edit().putBoolean("camera_permission_prompt_handled_v1", true).apply()
+        } else if (!cameraPromptHandled) {
+            cameraPermission.launch(android.Manifest.permission.CAMERA)
+            return
+        } else {
+            // Camera is optional: denial never blocks screen sharing or microphone.
+            allowCameraForSession = false
         }
         // Require a one-time disclosure even for older installs with a previously saved choice.
         if (!preferences.getBoolean("remote_assistance_disclosure_v1_accepted", false)) {
