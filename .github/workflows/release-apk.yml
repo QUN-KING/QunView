@@ -14,7 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       QUNVIEW_VERSION_CODE: ${{ github.run_number }}
-      QUNVIEW_VERSION_NAME: 1.0.${{ github.run_number }}
       KEY_PASSWORD: ${{ secrets.QUNVIEW_KEYSTORE_PASSWORD }}
       KEYSTORE_BASE64: ${{ secrets.QUNVIEW_KEYSTORE_BASE64 }}
     steps:
@@ -47,6 +46,18 @@ jobs:
           echo "QUNVIEW_KEYSTORE_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
           echo "QUNVIEW_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
+      - name: Set version name from tag or workflow run
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          test -n "$version"
+          echo "QUNVIEW_VERSION_NAME=$version" >> "$GITHUB_ENV"
+
       - name: Build signed release APK
         run: gradle -p android assembleRelease --stacktrace
 
@@ -76,7 +87,11 @@ jobs:
           set -euo pipefail
           apk="$(find android/app/build/outputs/apk/release -name '*.apk' -print -quit)"
           test -n "$apk"
-          tag="v1.0.${GITHUB_RUN_NUMBER}"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v1.0.${GITHUB_RUN_NUMBER}"
+          fi
           gh release create "$tag" "$apk#QunView Android APK" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
