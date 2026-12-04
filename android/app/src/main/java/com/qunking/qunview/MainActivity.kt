@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
     private var pendingStartAfterNotificationPermission = false
     private var allowRemoteAssistanceForSession = false
     private var allowMicrophoneForSession = false
+    private var microphoneChoiceMadeForSession = false
     private var mainButton: Button? = null
     private var remoteAssistanceButton: Button? = null
 
@@ -43,8 +44,7 @@ class MainActivity : ComponentActivity() {
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         allowMicrophoneForSession = granted
-        getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
-            .putBoolean("microphone_permission_prompt_handled_v1", true).apply()
+        microphoneChoiceMadeForSession = true
         continueStartFlow()
     }
 
@@ -204,6 +204,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginStartFlow() {
+        microphoneChoiceMadeForSession = false
+        allowMicrophoneForSession = false
         // Viewer approval and the persistent Stop action are notification-based.
         // Do not start a session on Android 13+ when those controls cannot be shown.
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -243,19 +245,11 @@ class MainActivity : ComponentActivity() {
             showNotificationPermissionRequired()
             return
         }
-        val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
-        val microphoneGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val microphonePromptHandled = preferences.getBoolean("microphone_permission_prompt_handled_v1", false)
-        if (microphoneGranted) {
-            allowMicrophoneForSession = true
-            preferences.edit().putBoolean("microphone_permission_prompt_handled_v1", true).apply()
-        } else if (!microphonePromptHandled) {
-            microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+        if (!microphoneChoiceMadeForSession) {
+            showMicrophoneChoice()
             return
-        } else {
-            // Microphone is optional. Denial never blocks screen sharing.
-            allowMicrophoneForSession = false
         }
+        val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
         // Require a one-time disclosure even for older installs with a previously saved choice.
         if (!preferences.getBoolean("remote_assistance_disclosure_v1_accepted", false)) {
             showRemoteAssistanceDisclosure()
@@ -263,6 +257,28 @@ class MainActivity : ComponentActivity() {
         }
         allowRemoteAssistanceForSession = preferences.getBoolean("remote_assistance_enabled", false) && isAccessibilityServiceEnabled()
         requestScreenPermission()
+    }
+
+    private fun showMicrophoneChoice() {
+        AlertDialog.Builder(this)
+            .setTitle("Share microphone audio?")
+            .setMessage("If enabled, each viewer you approve can hear live audio from this phone's microphone while you share. QunView does not record or save audio. You can continue with screen sharing only.")
+            .setPositiveButton("Allow microphone") { _, _ ->
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    allowMicrophoneForSession = true
+                    microphoneChoiceMadeForSession = true
+                    continueStartFlow()
+                } else {
+                    microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                }
+            }
+            .setNegativeButton("Screen only") { _, _ ->
+                allowMicrophoneForSession = false
+                microphoneChoiceMadeForSession = true
+                continueStartFlow()
+            }
+            .setCancelable(false)
+            .show()
     }
 
     private fun showRemoteAssistanceDisclosure() {
