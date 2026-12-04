@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
                 }
                 .setNegativeButton("Turn off") { _, _ ->
                     preferences.edit().putBoolean("remote_assistance_enabled", false).apply()
+                    ScreenShareService.setRemoteAssistanceEnabled(false)
                     refreshMainButton()
                 }
                 .setNeutralButton("Cancel", null)
