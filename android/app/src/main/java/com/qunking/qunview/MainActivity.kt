@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
     private var startAfterAccessibilitySettings = false
     private var allowRemoteAssistanceForSession = false
     private var allowLocationForSession = false
+    private var allowMicrophoneForSession = false
     private var locationPermissionRequested = false
     private var mainButton: Button? = null
     private var remoteAssistanceButton: Button? = null
@@ -36,6 +37,13 @@ class MainActivity : ComponentActivity() {
         locationPermissionRequested = true
         getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
             .putBoolean("location_permission_prompt_handled_v1", true).apply()
+        continueStartFlow()
+    }
+
+    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        allowMicrophoneForSession = granted
+        getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
+            .putBoolean("microphone_permission_prompt_handled_v1", true).apply()
         continueStartFlow()
     }
 
@@ -71,6 +79,7 @@ class MainActivity : ComponentActivity() {
                 putExtra(ScreenShareService.EXTRA_RESULT_DATA, data)
                 putExtra(ScreenShareService.EXTRA_ALLOW_REMOTE_ASSISTANCE, allowRemoteAssistanceForSession)
                 putExtra(ScreenShareService.EXTRA_ALLOW_LOCATION, allowLocationForSession)
+                putExtra(ScreenShareService.EXTRA_ALLOW_MICROPHONE, allowMicrophoneForSession)
             }
             startForegroundService(service)
             refreshMainButton()
@@ -224,6 +233,18 @@ class MainActivity : ComponentActivity() {
             }
         }
         val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
+        val microphoneGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val microphonePromptHandled = preferences.getBoolean("microphone_permission_prompt_handled_v1", false)
+        if (microphoneGranted) {
+            allowMicrophoneForSession = true
+            preferences.edit().putBoolean("microphone_permission_prompt_handled_v1", true).apply()
+        } else if (!microphonePromptHandled) {
+            microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+            return
+        } else {
+            // Microphone is optional: denial never blocks screen sharing or remote assistance.
+            allowMicrophoneForSession = false
+        }
         // Require a one-time disclosure even for older installs with a previously saved choice.
         if (!preferences.getBoolean("remote_assistance_disclosure_v1_accepted", false)) {
             showRemoteAssistanceDisclosure()
