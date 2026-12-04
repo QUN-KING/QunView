@@ -35,6 +35,8 @@ class MainActivity : ComponentActivity() {
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         allowLocationForSession = result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true || result[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
         locationPermissionRequested = true
+        getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
+            .putBoolean("location_permission_prompt_handled_v1", true).apply()
         continueStartFlow()
     }
 
@@ -246,8 +248,24 @@ class MainActivity : ComponentActivity() {
         if (!locationPermissionRequested) {
             val fine = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
             val coarse = checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (fine || coarse) { allowLocationForSession = true; locationPermissionRequested = true }
-            else { locationPermission.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)); return }
+            val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
+            val promptAlreadyHandled = preferences.getBoolean("location_permission_prompt_handled_v1", false)
+            when {
+                fine || coarse -> {
+                    allowLocationForSession = true
+                    locationPermissionRequested = true
+                    preferences.edit().putBoolean("location_permission_prompt_handled_v1", true).apply()
+                }
+                !promptAlreadyHandled -> {
+                    locationPermission.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                    return
+                }
+                else -> {
+                    // Respect the user's previous choice; do not prompt on every sharing session.
+                    allowLocationForSession = false
+                    locationPermissionRequested = true
+                }
+            }
         }
         val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
         // Require a one-time disclosure even for older installs with a previously saved choice.
