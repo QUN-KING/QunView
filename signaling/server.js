@@ -233,8 +233,15 @@ wss.on("connection", (socket, request) => {
       socket.role = "sender";
       send(socket, { type: "session-resumed", sessionId: id, viewerCount: connectedViewers.length });
       for (const [viewerId, viewer] of connectedViewers) {
-        if (viewer.approved) send(viewer.socket, { type: "sender-reconnected", viewerId });
-        else requestViewerApproval(session, viewerId, viewer);
+        if (viewer.approved) {
+          // The sender rebuilt its PeerConnections after signaling reconnect.
+          // Re-send approval to the sender so it creates a fresh offer for this
+          // still-connected viewer without asking the owner to approve twice.
+          send(socket, { type: "viewer-approved", viewerId });
+          send(viewer.socket, { type: "sender-reconnected", viewerId });
+        } else {
+          requestViewerApproval(session, viewerId, viewer);
+        }
       }
       return;
     }

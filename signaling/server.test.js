@@ -212,9 +212,10 @@ test("an approved connected viewer keeps consent when the sender resumes", async
   const resumedSender = await connect(wsUrl);
   const resumed = nextMessage(resumedSender, m => m.type === "session-resumed");
   const reconnected = nextMessage(viewer, m => m.type === "sender-reconnected");
+  const senderReapproval = nextMessage(resumedSender, m => m.type === "viewer-approved" && m.viewerId === joinRequest.viewerId);
   send(resumedSender, { type: "resume-session", sessionId: created.sessionId, resumeToken: created.resumeToken });
   assert.equal((await resumed).viewerCount, 1);
-  await reconnected;
+  await Promise.all([reconnected, senderReapproval]);
 
   // The retained approval authorizes signaling without another approval prompt.
   const offer = { type: "offer", data: { type: "offer", sdp: "v=0\\r\\n" } };
