@@ -7,10 +7,6 @@ on:
       - "viewer/**"
       - ".github/workflows/signaling-tests.yml"
   pull_request:
-    paths:
-      - "signaling/**"
-      - "viewer/**"
-      - ".github/workflows/signaling-tests.yml"
   workflow_dispatch:
 
 permissions:

@@ -74,16 +74,21 @@ Do not mark the release ready based on CI or APK creation alone.
 
 The Android build check also runs a signed-release preflight with a temporary, disposable CI key. It verifies that the Release variant builds and that Android's APK signature verifier accepts it. The temporary key is deleted and the resulting Release APK is not uploaded; this does not replace the permanent release keystore or verify its identity.
 
-The signed release workflow is available under GitHub Actions as **Signed Android release APK**. It can be started manually or by pushing a version tag beginning with `v`. Before running it, create a release keystore and keep a secure offline backup. The [Android-only Codespaces guide](RELEASE_SIGNING_ANDROID.md) provides a no-Termux path. Never commit the keystore or its passwords to this repository.
+The signed release workflow is available under GitHub Actions as **Signed Android release APK**. It can be started manually or by pushing a version tag beginning with `v`. First complete the current one-time encrypted-key setup below. Never commit the keystore or its passwords to this repository.
 
-Create a keystore with the alias `qunview-release`, then add these four repository Actions secrets in GitHub Settings → Secrets and variables → Actions:
+### Current one-time signing setup
 
-- `QUNVIEW_KEYSTORE_BASE64` — base64-encoded keystore file contents.
-- `QUNVIEW_KEYSTORE_PASSWORD` — keystore password.
-- `QUNVIEW_KEY_ALIAS` — `qunview-release`.
-- `QUNVIEW_KEY_PASSWORD` — key password.
+The current repository uses the **Create encrypted QunView release key** workflow; do not follow older instructions that ask for four separate signing secrets.
 
-On Linux or Termux, encode the keystore without line breaks using `base64 -w 0 qunview-release.jks`. Do not paste the keystore or passwords into chat, issues, commits, or logs. The workflow checks the APK signature and removes its temporary keystore after the job. Without all four secrets, signed release creation intentionally fails with a clear missing-secret message; the debug APK workflow remains independent.
+1. In GitHub, open **Settings → Secrets and variables → Actions** and add only `QUNVIEW_KEYSTORE_PASSWORD` with a strong, unique password. Keep a secure offline copy of that password.
+2. Open **Actions → Create encrypted QunView release key → Run workflow** on `main`.
+3. Confirm the `create-key` job succeeds and creates the `qunview-encrypted-release-key` artifact.
+4. Download and securely retain the encrypted artifact before its 90-day GitHub Actions retention expires. Do not share the artifact or password.
+5. Open **Actions → Signed Android release APK → Run workflow**. It finds the latest successful key-generation artifact, decrypts it on the runner, signs the APK, verifies the signature, uploads the APK artifact, and publishes a GitHub Release download.
+
+The key alias is `qunview-release`; the key password and keystore password are both the value in `QUNVIEW_KEYSTORE_PASSWORD`. Never regenerate the key after using it to sign a distributed APK: a different key cannot update an installation signed by the original key.
+
+**Repeat-release limitation:** the current signing workflow retrieves the key from a GitHub Actions artifact with only 90-day retention. An offline backup is important, but the workflow does not currently restore that backup automatically. Therefore, long-term repeat signing is not yet solved after the artifact expires. Do not distribute a public release until durable, tested key recovery/storage is in place.
 
 ## Live deployment smoke check
 
@@ -91,4 +96,4 @@ After the Render services are deployed, run the GitHub Actions workflow **Live d
 
 ## Protecting the main branch
 
-The repository currently has no active ruleset for `main`. In GitHub, open Settings → Branches → Add branch protection rule (or Settings → Rules → Rulesets → New branch ruleset) and target `main`. Enable **Require a pull request before merging**, **Require status checks to pass before merging**, and **Block force pushes**. Select the checks `signaling-tests` and `debug-apk` as required checks, then save and confirm the rule is active. Do not require an approval count that prevents the repository owner from merging their own changes if no second reviewer is available.
+The repository has no confirmed active protection rule for `main`. In GitHub, open Settings → Branches → Add branch protection rule (or Settings → Rules → Rulesets → New branch ruleset) and target `main`. Enable **Require a pull request before merging**, **Require status checks to pass before merging**, and **Block force pushes**. Select the exact job checks `signaling-tests` and `debug-apk` as required checks, then save and verify the rule is active. The workflows run on every pull request so these checks are available even for documentation-only changes. Do not require an approval count that prevents the repository owner from merging their own changes if no second reviewer is available.
