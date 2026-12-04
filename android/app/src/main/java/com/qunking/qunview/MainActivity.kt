@@ -27,8 +27,15 @@ class MainActivity : ComponentActivity() {
     private var startAfterAccessibilitySettings = false
     private var pendingStartAfterNotificationPermission = false
     private var allowRemoteAssistanceForSession = false
+    private var allowLocationForSession = false
+    private var locationPermissionRequested = false
     private var mainButton: Button? = null
     private var remoteAssistanceButton: Button? = null
+
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        allowLocationForSession = result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true || result[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        continueStartFlowAfterLocation()
+    }
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -66,6 +73,7 @@ class MainActivity : ComponentActivity() {
                 putExtra(ScreenShareService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenShareService.EXTRA_RESULT_DATA, data)
                 putExtra(ScreenShareService.EXTRA_ALLOW_REMOTE_ASSISTANCE, allowRemoteAssistanceForSession)
+                putExtra(ScreenShareService.EXTRA_ALLOW_LOCATION, allowLocationForSession)
             }
             startForegroundService(service)
             refreshMainButton()
@@ -244,7 +252,7 @@ class MainActivity : ComponentActivity() {
         requestScreenPermission()
     }
 
-    private fun showRemoteAssistanceDisclosure() {
+    private fun continueStartFlowAfterLocation() {\n        val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)\n        if (!preferences.getBoolean("remote_assistance_disclosure_v1_accepted", false)) showRemoteAssistanceDisclosure() else {\n            allowRemoteAssistanceForSession = preferences.getBoolean("remote_assistance_enabled", false) && isAccessibilityServiceEnabled()\n            requestScreenPermission()\n        }\n    }\n\n    private fun showRemoteAssistanceDisclosure() {
         AlertDialog.Builder(this)
             .setTitle("Remote Assistance — your control")
             .setMessage("If you enable Remote Assistance and allow a viewer request, that viewer can see your shared screen and use Back, Home, Tap and Swipe on your device. Only allow people you trust. You can deny each viewer request or stop sharing at any time. Android Accessibility access is required for these controls. QunView does not read screen text or save screen recordings. You can choose screen sharing without remote controls.")
