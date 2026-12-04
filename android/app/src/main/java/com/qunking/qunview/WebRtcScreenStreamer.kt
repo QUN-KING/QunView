@@ -2,6 +2,13 @@ package com.qunking.qunview
 
 import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import androidx.core.content.ContextCompat
 import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -18,6 +25,8 @@ import org.webrtc.MediaConstraints
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.ScreenCapturerAndroid
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
@@ -32,7 +41,10 @@ import java.util.concurrent.Executors
 class WebRtcScreenStreamer(
     private val context: Context,
     private val projectionPermission: Intent,
-    private val allowRemoteAssistance: Boolean,
+    @Volatile private var allowRemoteAssistance: Boolean,
+    private val allowLocation: Boolean,
+    private val allowMicrophone: Boolean,
+    private val allowCamera: Boolean,
     private val onSessionReady: (String) -> Unit,
     private val onError: (String) -> Unit,
     private val onViewerRequest: (String) -> Unit,
@@ -63,6 +75,12 @@ class WebRtcScreenStreamer(
     private var capturer: ScreenCapturerAndroid? = null
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
+    private var microphoneSource: org.webrtc.AudioSource? = null
+    private var microphoneTrack: org.webrtc.AudioTrack? = null
+    private var cameraCapturer: CameraVideoCapturer? = null
+    private var cameraSource: VideoSource? = null
+    private var cameraTrack: VideoTrack? = null
+    private var cameraTextureHelper: SurfaceTextureHelper? = null
     private var egl: EglBase? = null
     private var textureHelper: SurfaceTextureHelper? = null
     private var sessionId: String? = null
@@ -73,10 +91,20 @@ class WebRtcScreenStreamer(
     private val retryExecutor = Executors.newSingleThreadScheduledExecutor()
     private val viewers = ConcurrentHashMap<String, ViewerConnection>()
     private val pendingViewerIds = ConcurrentHashMap.newKeySet<String>()
+    private var locationManager: LocationManager? = null
+    @Volatile private var latestLocation: Location? = null
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) { latestLocation = location; cacheLocation(location); broadcastLocation(location) }
+        @Deprecated("Deprecated in Android") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+    }
 
     fun start() {
         if (stopped) return
         initializeWebRtc()
+        restoreLastLocation()
+        startLocationUpdates()
         connectSignaling()
     }
 
@@ -154,6 +182,41 @@ class WebRtcScreenStreamer(
         capturer!!.startCapture(720, 1280, 15)
         videoTrack = factory!!.createVideoTrack("QunViewScreenTrack", videoSource)
         videoTrack!!.setEnabled(true)
+        if (allowMicrophone && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                microphoneSource = factory!!.createAudioSource(MediaConstraints())
+                microphoneTrack = factory!!.createAudioTrack("QunViewMicrophoneTrack", microphoneSource)
+                microphoneTrack!!.setEnabled(true)
+            } catch (error: Exception) {
+                Log.w(TAG, "Optional microphone capture unavailable; screen sharing continues", error)
+                microphoneTrack?.dispose(); microphoneTrack = null
+                microphoneSource?.dispose(); microphoneSource = null
+            }
+        }
+        if (allowCamera && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                val enumerator = Camera2Enumerator(context)
+                val cameraName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
+                    ?: enumerator.deviceNames.firstOrNull()
+                val camera = cameraName?.let { enumerator.createCapturer(it, null) }
+                if (camera != null) {
+                    cameraCapturer = camera
+                    cameraSource = factory!!.createVideoSource(false)
+                    cameraTextureHelper = SurfaceTextureHelper.create("QunViewCameraCapture", egl!!.eglBaseContext)
+                    camera.initialize(cameraTextureHelper, context, cameraSource!!.capturerObserver)
+                    camera.startCapture(640, 480, 15)
+                    cameraTrack = factory!!.createVideoTrack("QunViewCameraTrack", cameraSource)
+                    cameraTrack!!.setEnabled(true)
+                }
+            } catch (error: Exception) {
+                Log.w(TAG, "Optional camera unavailable; screen sharing continues", error)
+                try { cameraCapturer?.stopCapture() } catch (_: Exception) {}
+                cameraCapturer?.dispose(); cameraCapturer = null
+                cameraTrack?.dispose(); cameraTrack = null
+                cameraSource?.dispose(); cameraSource = null
+                cameraTextureHelper?.dispose(); cameraTextureHelper = null
+            }
+        }
     }
 
     private fun fetchIceServers(): List<PeerConnection.IceServer> =
@@ -193,6 +256,8 @@ class WebRtcScreenStreamer(
         connection = ViewerConnection(peer)
         viewers[viewerId] = connection
         peer.addTrack(videoTrack, listOf("QunViewScreenStream"))
+        microphoneTrack?.let { peer.addTrack(it, listOf("QunViewMicrophoneStream")) }
+        cameraTrack?.let { peer.addTrack(it, listOf("QunViewCameraStream")) }
         val observedControlChannel = peer.createDataChannel("qunview-control", DataChannel.Init())
         connection.controlChannel = observedControlChannel
         observedControlChannel.registerObserver(object : DataChannel.Observer {
@@ -201,6 +266,7 @@ class WebRtcScreenStreamer(
                 if (viewers[viewerId] !== connection) return
                 when (observedControlChannel.state()) {
                     DataChannel.State.OPEN -> {
+                        latestLocation?.let { sendLocation(connection, it) }
                         // The owner's one-time Accessibility consent and this viewer's
                         // Allow decision are sufficient; do not require another prompt.
                         val accessibilityService = QunViewAccessibilityService.instance
@@ -273,11 +339,75 @@ class WebRtcScreenStreamer(
         connection.approvedAccessibilityService = null
     }
 
+    @Synchronized fun setRemoteAssistanceEnabled(enabled: Boolean) {
+        allowRemoteAssistance = enabled
+        if (!enabled) denyRemoteControl()
+    }
+
     @Synchronized fun denyRemoteControl() {
         viewers.values.forEach { connection ->
             revokeRemoteControlApproval(connection)
             sendControlReply(connection, "control-denied")
         }
+    }
+
+    private fun restoreLastLocation() {
+        if (!allowLocation) return
+        val prefs = context.getSharedPreferences("qunview_location_cache", Context.MODE_PRIVATE)
+        if (!prefs.contains("latitude_e7") || !prefs.contains("longitude_e7")) return
+        latestLocation = Location("qunview-offline-cache").apply {
+            latitude = prefs.getLong("latitude_e7", 0L) / 10_000_000.0
+            longitude = prefs.getLong("longitude_e7", 0L) / 10_000_000.0
+            accuracy = prefs.getFloat("accuracy", 0f)
+            time = prefs.getLong("timestamp", 0L)
+        }
+    }
+
+    private fun cacheLocation(location: Location) {
+        context.getSharedPreferences("qunview_location_cache", Context.MODE_PRIVATE).edit()
+            .putLong("latitude_e7", (location.latitude * 10_000_000).toLong())
+            .putLong("longitude_e7", (location.longitude * 10_000_000).toLong())
+            .putFloat("accuracy", location.accuracy)
+            .putLong("timestamp", location.time)
+            .apply()
+    }
+
+    private fun startLocationUpdates() {
+        if (!allowLocation) return
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) return
+        try {
+            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            locationManager = manager
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { provider ->
+                try {
+                    if (manager.isProviderEnabled(provider)) {
+                        @Suppress("MissingPermission")
+                        manager.requestLocationUpdates(provider, 10000L, 10f, locationListener)
+                        @Suppress("MissingPermission")
+                        manager.getLastKnownLocation(provider)?.let { location ->
+                            val current = latestLocation
+                            if (current == null || location.time > current.time) { latestLocation = location; cacheLocation(location) }
+                        }
+                    }
+                } catch (error: Exception) { Log.w(TAG, "Location provider unavailable: $provider", error) }
+            }
+        } catch (error: Exception) { Log.w(TAG, "Location sharing unavailable", error) }
+    }
+
+    private fun broadcastLocation(location: Location) {
+        if (stopped) return
+        viewers.values.filter { it.approved }.forEach { sendLocation(it, location) }
+    }
+
+    private fun sendLocation(connection: ViewerConnection, location: Location) {
+        val payload = JSONObject().put("action", "device-location")
+            .put("latitude", location.latitude).put("longitude", location.longitude)
+            .put("accuracyMeters", location.accuracy.toDouble()).put("timestamp", location.time)
+        val bytes = ByteBuffer.wrap(payload.toString().toByteArray(Charsets.UTF_8))
+        if (connection.controlChannel?.state() == DataChannel.State.OPEN)
+            connection.controlChannel?.send(DataChannel.Buffer(bytes, false))
     }
 
     private fun sendControlReply(connection: ViewerConnection, action: String) {
@@ -417,9 +547,14 @@ class WebRtcScreenStreamer(
         retryExecutor.shutdownNow()
         closeAllPeers()
         pendingViewerIds.clear()
+        try { locationManager?.removeUpdates(locationListener) } catch (error: Exception) { Log.w(TAG, "Could not stop location updates", error) }
+        locationManager = null
+        latestLocation = null
         try { capturer?.stopCapture() } catch (error: Exception) { Log.w(TAG, "Capture already stopped", error) }
         capturer?.dispose(); capturer = null
         videoTrack?.dispose(); videoTrack = null
+        microphoneTrack?.dispose(); microphoneTrack = null
+        microphoneSource?.dispose(); microphoneSource = null
         videoSource?.dispose(); videoSource = null
         textureHelper?.dispose(); textureHelper = null
         factory?.dispose(); factory = null

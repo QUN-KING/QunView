@@ -25,6 +25,11 @@ class ScreenShareService : Service() {
     fun revokeRemoteControlForAccessibilityChange() {
         streamer?.denyRemoteControl()
     }
+
+    fun setRemoteAssistanceEnabled(enabled: Boolean) {
+        remoteAssistanceForSession = enabled
+        streamer?.setRemoteAssistanceEnabled(enabled)
+    }
     private val pendingViewerIds = ConcurrentHashMap.newKeySet<String>()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -68,17 +73,29 @@ class ScreenShareService : Service() {
         isActive = true
         sendBroadcast(Intent(ACTION_SHARING_STARTED).setPackage(packageName))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            val locationAllowed = intent?.getBooleanExtra(EXTRA_ALLOW_LOCATION, false) == true
+            val microphoneAllowed = intent?.getBooleanExtra(EXTRA_ALLOW_MICROPHONE, false) == true
+            val cameraAllowed = intent?.getBooleanExtra(EXTRA_ALLOW_CAMERA, false) == true
+            val foregroundTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                (if (locationAllowed) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0) or
+                (if (microphoneAllowed) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
+                (if (cameraAllowed) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0)
+            startForeground(NOTIFICATION_ID, buildNotification(), foregroundTypes)
         } else {
             startForeground(NOTIFICATION_ID, buildNotification())
         }
 
         remoteAssistanceForSession = intent?.getBooleanExtra(EXTRA_ALLOW_REMOTE_ASSISTANCE, false) ?: false
+        val allowLocation = intent?.getBooleanExtra(EXTRA_ALLOW_LOCATION, false) ?: false
+        val allowMicrophone = intent?.getBooleanExtra(EXTRA_ALLOW_MICROPHONE, false) ?: false
+        val allowCamera = intent?.getBooleanExtra(EXTRA_ALLOW_CAMERA, false) ?: false
         streamer = WebRtcScreenStreamer(
             applicationContext,
             resultData,
             remoteAssistanceForSession,
+            allowLocation,
+            allowMicrophone,
+            allowCamera,
             onSessionReady = { viewerLink ->
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                     .putString(PENDING_VIEWER_LINK, viewerLink).apply()
@@ -88,7 +105,11 @@ class ScreenShareService : Service() {
             onError = { message ->
                 Log.w(TAG, "Temporary connection issue: " + message)
             },
-            onViewerRequest = { viewerId -> showViewerRequestNotification(viewerId) },
+            onViewerRequest = { viewerId ->
+                sendBroadcast(Intent(ACTION_VIEWER_REQUEST).setPackage(packageName)
+                    .putExtra(EXTRA_VIEWER_ID, viewerId))
+                showViewerRequestNotification(viewerId)
+            },
             onViewerLeft = { viewerId -> clearViewerRequest(viewerId) },
             onStopped = { clearAllViewerRequests(); clearSavedViewerLink(); stopSelf() }
         )
@@ -218,6 +239,10 @@ class ScreenShareService : Service() {
             activeInstance?.revokeRemoteControlForAccessibilityChange()
         }
 
+        fun setRemoteAssistanceEnabled(enabled: Boolean) {
+            activeInstance?.setRemoteAssistanceEnabled(enabled)
+        }
+
         @Volatile var isActive = false
             private set
 
@@ -225,11 +250,15 @@ class ScreenShareService : Service() {
         const val ACTION_SHARING_STARTED = "com.qunking.qunview.SHARING_STARTED"
         const val ACTION_SHARING_STOPPED = "com.qunking.qunview.SHARING_STOPPED"
         const val ACTION_APPROVE_VIEWER = "com.qunking.qunview.APPROVE_VIEWER"
+        const val ACTION_VIEWER_REQUEST = "com.qunking.qunview.VIEWER_REQUEST"
         const val ACTION_DENY_VIEWER = "com.qunking.qunview.DENY_VIEWER"
         const val EXTRA_VIEWER_ID = "viewer_id"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         const val EXTRA_ALLOW_REMOTE_ASSISTANCE = "allow_remote_assistance"
+        const val EXTRA_ALLOW_LOCATION = "allow_location"
+        const val EXTRA_ALLOW_MICROPHONE = "allow_microphone"
+        const val EXTRA_ALLOW_CAMERA = "allow_camera"
         const val ACTION_SESSION_READY = "com.qunking.qunview.SESSION_READY"
         const val ACTION_ERROR = "com.qunking.qunview.SHARING_ERROR"
         const val EXTRA_VIEWER_LINK = "viewer_link"
