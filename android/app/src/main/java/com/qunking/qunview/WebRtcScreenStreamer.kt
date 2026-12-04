@@ -25,6 +25,8 @@ import org.webrtc.MediaConstraints
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.ScreenCapturerAndroid
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
@@ -42,6 +44,7 @@ class WebRtcScreenStreamer(
     @Volatile private var allowRemoteAssistance: Boolean,
     private val allowLocation: Boolean,
     private val allowMicrophone: Boolean,
+    private val allowCamera: Boolean,
     private val onSessionReady: (String) -> Unit,
     private val onError: (String) -> Unit,
     private val onViewerRequest: (String) -> Unit,
@@ -74,6 +77,10 @@ class WebRtcScreenStreamer(
     private var videoTrack: VideoTrack? = null
     private var microphoneSource: org.webrtc.AudioSource? = null
     private var microphoneTrack: org.webrtc.AudioTrack? = null
+    private var cameraCapturer: CameraVideoCapturer? = null
+    private var cameraSource: VideoSource? = null
+    private var cameraTrack: VideoTrack? = null
+    private var cameraTextureHelper: SurfaceTextureHelper? = null
     private var egl: EglBase? = null
     private var textureHelper: SurfaceTextureHelper? = null
     private var sessionId: String? = null
@@ -184,6 +191,35 @@ class WebRtcScreenStreamer(
                 Log.w(TAG, "Optional microphone capture unavailable; screen sharing continues", error)
                 microphoneTrack?.dispose(); microphoneTrack = null
                 microphoneSource?.dispose(); microphoneSource = null
+        try { cameraCapturer?.stopCapture() } catch (error: Exception) { Log.w(TAG, "Camera capture already stopped", error) }
+        cameraCapturer?.dispose(); cameraCapturer = null
+        cameraTrack?.dispose(); cameraTrack = null
+        cameraSource?.dispose(); cameraSource = null
+        cameraTextureHelper?.dispose(); cameraTextureHelper = null
+            }
+        }
+        if (allowCamera && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                val enumerator = Camera2Enumerator(context)
+                val cameraName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
+                    ?: enumerator.deviceNames.firstOrNull()
+                val camera = cameraName?.let { enumerator.createCapturer(it, null) }
+                if (camera != null) {
+                    cameraCapturer = camera
+                    cameraSource = factory!!.createVideoSource(false)
+                    cameraTextureHelper = SurfaceTextureHelper.create("QunViewCameraCapture", egl!!.eglBaseContext)
+                    camera.initialize(cameraTextureHelper, context, cameraSource!!.capturerObserver)
+                    camera.startCapture(640, 480, 15)
+                    cameraTrack = factory!!.createVideoTrack("QunViewCameraTrack", cameraSource)
+                    cameraTrack!!.setEnabled(true)
+                }
+            } catch (error: Exception) {
+                Log.w(TAG, "Optional camera unavailable; screen sharing continues", error)
+                try { cameraCapturer?.stopCapture() } catch (_: Exception) {}
+                cameraCapturer?.dispose(); cameraCapturer = null
+                cameraTrack?.dispose(); cameraTrack = null
+                cameraSource?.dispose(); cameraSource = null
+                cameraTextureHelper?.dispose(); cameraTextureHelper = null
             }
         }
     }
@@ -226,6 +262,7 @@ class WebRtcScreenStreamer(
         viewers[viewerId] = connection
         peer.addTrack(videoTrack, listOf("QunViewScreenStream"))
         microphoneTrack?.let { peer.addTrack(it, listOf("QunViewMicrophoneStream")) }
+        cameraTrack?.let { peer.addTrack(it, listOf("QunViewCameraStream")) }
         val observedControlChannel = peer.createDataChannel("qunview-control", DataChannel.Init())
         connection.controlChannel = observedControlChannel
         observedControlChannel.registerObserver(object : DataChannel.Observer {
