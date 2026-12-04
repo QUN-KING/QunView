@@ -63,6 +63,8 @@ Complete this checklist on two physical Android phones before calling a release 
 - [ ] Stop screen sharing from the persistent Android notification and verify the viewer loses the stream.
 - [ ] Repeat with the sender app backgrounded, screen locked/unlocked, and viewer browser closed/reopened.
 - [ ] Test a Wi-Fi-to-mobile-data or other network change and reconnect behavior.
+- [ ] Force the sender's signaling connection to reconnect while an approved viewer stays connected; verify the viewer receives a fresh offer and video resumes without another approval prompt.
+- [ ] Repeat with a viewer that was not approved before the reconnect; verify the owner must still approve that viewer.
 - [ ] Test on a network where direct peer-to-peer WebRTC is blocked; verify QunView reports that a direct connection could not be established. The free-only release remains STUN-only and does not add TURN or paid relay services.
 - [ ] Disable the QunView Accessibility service in Android Settings and verify remote commands are revoked.
 
