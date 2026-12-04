@@ -264,6 +264,7 @@ class MainActivity : ComponentActivity() {
             return
         } else {
             // Camera is optional: denial never blocks screen sharing or microphone.
+            // Internal audio capture is handled separately from microphone permission.
             allowCameraForSession = false
         }
         // Require a one-time disclosure even for older installs with a previously saved choice.
