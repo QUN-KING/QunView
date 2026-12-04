@@ -191,11 +191,6 @@ class WebRtcScreenStreamer(
                 Log.w(TAG, "Optional microphone capture unavailable; screen sharing continues", error)
                 microphoneTrack?.dispose(); microphoneTrack = null
                 microphoneSource?.dispose(); microphoneSource = null
-        try { cameraCapturer?.stopCapture() } catch (error: Exception) { Log.w(TAG, "Camera capture already stopped", error) }
-        cameraCapturer?.dispose(); cameraCapturer = null
-        cameraTrack?.dispose(); cameraTrack = null
-        cameraSource?.dispose(); cameraSource = null
-        cameraTextureHelper?.dispose(); cameraTextureHelper = null
             }
         }
         if (allowCamera && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
