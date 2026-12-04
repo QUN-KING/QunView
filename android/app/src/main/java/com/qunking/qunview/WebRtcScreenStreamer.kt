@@ -84,7 +84,7 @@ class WebRtcScreenStreamer(
     private var locationManager: LocationManager? = null
     @Volatile private var latestLocation: Location? = null
     private val locationListener = object : LocationListener {
-        override fun onLocationChanged(location: Location) { latestLocation = location; broadcastLocation(location) }
+        override fun onLocationChanged(location: Location) { latestLocation = location; cacheLocation(location); broadcastLocation(location) }
         @Deprecated("Deprecated in Android") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
         override fun onProviderEnabled(provider: String) {}
         override fun onProviderDisabled(provider: String) {}
@@ -93,6 +93,7 @@ class WebRtcScreenStreamer(
     fun start() {
         if (stopped) return
         initializeWebRtc()
+        restoreLastLocation()
         startLocationUpdates()
         connectSignaling()
     }
@@ -298,6 +299,27 @@ class WebRtcScreenStreamer(
         }
     }
 
+    private fun restoreLastLocation() {
+        if (!allowLocation) return
+        val prefs = context.getSharedPreferences("qunview_location_cache", Context.MODE_PRIVATE)
+        if (!prefs.contains("latitude_e7") || !prefs.contains("longitude_e7")) return
+        latestLocation = Location("qunview-offline-cache").apply {
+            latitude = prefs.getLong("latitude_e7", 0L) / 10_000_000.0
+            longitude = prefs.getLong("longitude_e7", 0L) / 10_000_000.0
+            accuracy = prefs.getFloat("accuracy", 0f)
+            time = prefs.getLong("timestamp", 0L)
+        }
+    }
+
+    private fun cacheLocation(location: Location) {
+        context.getSharedPreferences("qunview_location_cache", Context.MODE_PRIVATE).edit()
+            .putLong("latitude_e7", (location.latitude * 10_000_000).toLong())
+            .putLong("longitude_e7", (location.longitude * 10_000_000).toLong())
+            .putFloat("accuracy", location.accuracy)
+            .putLong("timestamp", location.time)
+            .apply()
+    }
+
     private fun startLocationUpdates() {
         if (!allowLocation) return
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -312,7 +334,10 @@ class WebRtcScreenStreamer(
                         @Suppress("MissingPermission")
                         manager.requestLocationUpdates(provider, 10000L, 10f, locationListener)
                         @Suppress("MissingPermission")
-                        manager.getLastKnownLocation(provider)?.let { latestLocation = it }
+                        manager.getLastKnownLocation(provider)?.let { location ->
+                            val current = latestLocation
+                            if (current == null || location.time > current.time) { latestLocation = location; cacheLocation(location) }
+                        }
                     }
                 } catch (error: Exception) { Log.w(TAG, "Location provider unavailable: $provider", error) }
             }
