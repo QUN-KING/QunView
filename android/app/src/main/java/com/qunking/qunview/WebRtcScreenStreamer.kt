@@ -39,7 +39,7 @@ import java.util.concurrent.Executors
 class WebRtcScreenStreamer(
     private val context: Context,
     private val projectionPermission: Intent,
-    private val allowRemoteAssistance: Boolean,
+    @Volatile private var allowRemoteAssistance: Boolean,
     private val allowLocation: Boolean,
     private val onSessionReady: (String) -> Unit,
     private val onError: (String) -> Unit,
@@ -290,6 +290,11 @@ class WebRtcScreenStreamer(
         connection.remoteControlApproved = false
         connection.remoteControlRequestPending = false
         connection.approvedAccessibilityService = null
+    }
+
+    @Synchronized fun setRemoteAssistanceEnabled(enabled: Boolean) {
+        allowRemoteAssistance = enabled
+        if (!enabled) denyRemoteControl()
     }
 
     @Synchronized fun denyRemoteControl() {
