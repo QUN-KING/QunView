@@ -67,9 +67,13 @@ class ScreenShareService : Service() {
         createNotificationChannels()
         isActive = true
         sendBroadcast(Intent(ACTION_SHARING_STARTED).setPackage(packageName))
+        val microphoneAllowed = intent?.getBooleanExtra(EXTRA_ALLOW_MICROPHONE, false) == true &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            val foregroundTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && microphoneAllowed)
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+            startForeground(NOTIFICATION_ID, buildNotification(), foregroundTypes)
         } else {
             startForeground(NOTIFICATION_ID, buildNotification())
         }
@@ -79,6 +83,7 @@ class ScreenShareService : Service() {
             applicationContext,
             resultData,
             remoteAssistanceForSession,
+            microphoneAllowed,
             onSessionReady = { viewerLink ->
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                     .putString(PENDING_VIEWER_LINK, viewerLink).apply()
@@ -230,6 +235,7 @@ class ScreenShareService : Service() {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         const val EXTRA_ALLOW_REMOTE_ASSISTANCE = "allow_remote_assistance"
+        const val EXTRA_ALLOW_MICROPHONE = "allow_microphone"
         const val ACTION_SESSION_READY = "com.qunking.qunview.SESSION_READY"
         const val ACTION_ERROR = "com.qunking.qunview.SHARING_ERROR"
         const val EXTRA_VIEWER_LINK = "viewer_link"

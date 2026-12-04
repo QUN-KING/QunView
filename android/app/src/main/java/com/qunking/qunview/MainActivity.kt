@@ -27,6 +27,8 @@ class MainActivity : ComponentActivity() {
     private var startAfterAccessibilitySettings = false
     private var pendingStartAfterNotificationPermission = false
     private var allowRemoteAssistanceForSession = false
+    private var allowMicrophoneForSession = false
+    private var microphoneChoiceMadeForSession = false
     private var mainButton: Button? = null
     private var remoteAssistanceButton: Button? = null
 
@@ -38,6 +40,12 @@ class MainActivity : ComponentActivity() {
         if (continueStarting) {
             if (granted) continueStartFlow() else showNotificationPermissionRequired()
         }
+    }
+
+    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        allowMicrophoneForSession = granted
+        microphoneChoiceMadeForSession = true
+        continueStartFlow()
     }
 
     private val serviceEvents = object : BroadcastReceiver() {
@@ -66,6 +74,7 @@ class MainActivity : ComponentActivity() {
                 putExtra(ScreenShareService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenShareService.EXTRA_RESULT_DATA, data)
                 putExtra(ScreenShareService.EXTRA_ALLOW_REMOTE_ASSISTANCE, allowRemoteAssistanceForSession)
+                putExtra(ScreenShareService.EXTRA_ALLOW_MICROPHONE, allowMicrophoneForSession)
             }
             startForegroundService(service)
             refreshMainButton()
@@ -195,6 +204,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginStartFlow() {
+        microphoneChoiceMadeForSession = false
+        allowMicrophoneForSession = false
         // Viewer approval and the persistent Stop action are notification-based.
         // Do not start a session on Android 13+ when those controls cannot be shown.
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -234,6 +245,10 @@ class MainActivity : ComponentActivity() {
             showNotificationPermissionRequired()
             return
         }
+        if (!microphoneChoiceMadeForSession) {
+            showMicrophoneChoice()
+            return
+        }
         val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
         // Require a one-time disclosure even for older installs with a previously saved choice.
         if (!preferences.getBoolean("remote_assistance_disclosure_v1_accepted", false)) {
@@ -242,6 +257,28 @@ class MainActivity : ComponentActivity() {
         }
         allowRemoteAssistanceForSession = preferences.getBoolean("remote_assistance_enabled", false) && isAccessibilityServiceEnabled()
         requestScreenPermission()
+    }
+
+    private fun showMicrophoneChoice() {
+        AlertDialog.Builder(this)
+            .setTitle("Share microphone audio?")
+            .setMessage("If enabled, each viewer you approve can hear live audio from this phone's microphone while you share. QunView does not record or save audio. You can continue with screen sharing only.")
+            .setPositiveButton("Allow microphone") { _, _ ->
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    allowMicrophoneForSession = true
+                    microphoneChoiceMadeForSession = true
+                    continueStartFlow()
+                } else {
+                    microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                }
+            }
+            .setNegativeButton("Screen only") { _, _ ->
+                allowMicrophoneForSession = false
+                microphoneChoiceMadeForSession = true
+                continueStartFlow()
+            }
+            .setCancelable(false)
+            .show()
     }
 
     private fun showRemoteAssistanceDisclosure() {
