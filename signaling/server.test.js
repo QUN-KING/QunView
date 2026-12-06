@@ -4,6 +4,7 @@ const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const net = require("node:net");
+const { createHash } = require("node:crypto");
 const WebSocket = require("ws");
 
 let serverProcess;
@@ -333,12 +334,45 @@ test("session capacity is four viewers by default", async () => {
   fifth.close();
 });
 
+test("persistent owner identity requires its private owner secret", async () => {
+  const ownerSecret = "a1".repeat(32);
+  const ownerId = createHash("sha256").update(Buffer.from(ownerSecret, "hex")).digest("hex").slice(0, 32);
+  const viewerToken = "b2".repeat(32);
+
+  const missingProof = await connect(wsUrl);
+  const missingProofError = nextMessage(missingProof, m => m.type === "error");
+  send(missingProof, { type: "create-session", ownerId, viewerToken });
+  assert.match((await missingProofError).message, /owner authentication/i);
+  missingProof.close();
+
+  const wrongProof = await connect(wsUrl);
+  const wrongProofError = nextMessage(wrongProof, m => m.type === "error");
+  send(wrongProof, { type: "create-session", ownerId, viewerToken, ownerSecret: "c3".repeat(32) });
+  assert.match((await wrongProofError).message, /invalid persistent owner authentication/i);
+  wrongProof.close();
+
+  const owner = await connect(wsUrl);
+  const createdPromise = nextMessage(owner, m => m.type === "session-created");
+  send(owner, { type: "create-session", ownerId, viewerToken, ownerSecret });
+  const created = await createdPromise;
+  assert.equal(created.ownerId, ownerId);
+  assert.equal(created.viewerToken, viewerToken);
+
+  const impostor = await connect(wsUrl);
+  const impostorError = nextMessage(impostor, m => m.type === "error");
+  send(impostor, { type: "create-session", ownerId, viewerToken, ownerSecret: "d4".repeat(32) });
+  assert.match((await impostorError).message, /already sharing|invalid persistent owner authentication/i);
+  send(owner, { type: "end-session" });
+  owner.close(); impostor.close();
+});
+
 test("stable owner invite link works across separate sharing sessions", async () => {
-  const ownerId = "ab".repeat(16);
+  const ownerSecret = "ab".repeat(32);
+  const ownerId = createHash("sha256").update(Buffer.from(ownerSecret, "hex")).digest("hex").slice(0, 32);
   const viewerToken = "cd".repeat(32);
   const firstSender = await connect(wsUrl);
   const firstCreatedPromise = nextMessage(firstSender, m => m.type === "session-created");
-  send(firstSender, { type: "create-session", ownerId, viewerToken });
+  send(firstSender, { type: "create-session", ownerId, viewerToken, ownerSecret });
   const firstCreated = await firstCreatedPromise;
   assert.equal(firstCreated.ownerId, ownerId);
   assert.equal(firstCreated.viewerToken, viewerToken);
@@ -360,7 +394,7 @@ test("stable owner invite link works across separate sharing sessions", async ()
 
   const secondSender = await connect(wsUrl);
   const secondCreatedPromise = nextMessage(secondSender, m => m.type === "session-created");
-  send(secondSender, { type: "create-session", ownerId, viewerToken });
+  send(secondSender, { type: "create-session", ownerId, viewerToken, ownerSecret });
   const secondCreated = await secondCreatedPromise;
   assert.notEqual(secondCreated.sessionId, firstCreated.sessionId);
   assert.equal(secondCreated.ownerId, ownerId);
