@@ -7,6 +7,9 @@ const { WebSocketServer, WebSocket } = require("ws");
 
 const PORT = Number(process.env.PORT || 8080);
 const sessions = new Map();
+// Stable owner IDs map to the owner's current in-memory sharing session.
+// The device retains the owner ID and viewer token, so the invite URL survives app sessions.
+const ownerSessions = new Map();
 const MAX_VIEWERS_PER_SESSION = Math.max(1, Math.min(8, Number.parseInt(process.env.MAX_VIEWERS_PER_SESSION || "4", 10) || 4));
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const VIEWER_ORIGIN = "https://qunview-viewer.onrender.com";
@@ -134,6 +137,7 @@ function cleanSession(id) {
   const session = sessions.get(id);
   if (!session) return;
   sessions.delete(id);
+  if (session.ownerId && ownerSessions.get(session.ownerId) === id) ownerSessions.delete(session.ownerId);
   clearTimeout(session.timer);
   for (const client of session.clients) {
     client.sessionId = undefined;
@@ -198,15 +202,28 @@ wss.on("connection", (socket, request) => {
         return send(socket, { type: "error", message: "Session creation rate limit exceeded; try again later" });
       }
       ipState.sessionCount += 1;
+      const ownerId = typeof msg.ownerId === "string" ? msg.ownerId : randomBytes(16).toString("hex");
+      const viewerToken = typeof msg.viewerToken === "string" ? msg.viewerToken : randomBytes(32).toString("hex");
+      if (!/^[a-f0-9]{32}$/i.test(ownerId) || !/^[a-f0-9]{64}$/i.test(viewerToken)) {
+        return send(socket, { type: "error", message: "Invalid persistent owner identity" });
+      }
+      const previousSessionId = ownerSessions.get(ownerId);
+      if (previousSessionId) {
+        const previousSession = sessions.get(previousSessionId);
+        if (previousSession?.sender && previousSession.sender.readyState === WebSocket.OPEN) {
+          return send(socket, { type: "error", message: "This owner is already sharing" });
+        }
+        cleanSession(previousSessionId);
+      }
       const id = randomBytes(16).toString("hex");
       const resumeToken = randomBytes(32).toString("hex");
-      const viewerToken = randomBytes(32).toString("hex");
-      const session = { clients: new Set([socket]), viewers: new Map(), createdAt: Date.now(), lastActivityAt: Date.now(), sender: socket, resumeToken, viewerToken };
+      const session = { ownerId, clients: new Set([socket]), viewers: new Map(), createdAt: Date.now(), lastActivityAt: Date.now(), sender: socket, resumeToken, viewerToken };
       sessions.set(id, session);
+      ownerSessions.set(ownerId, id);
       socket.sessionId = id;
       socket.role = "sender";
       touchSession(id, session);
-      return send(socket, { type: "session-created", sessionId: id, resumeToken, viewerToken, idleExpiresInSeconds: SESSION_TTL_MS / 1000 });
+      return send(socket, { type: "session-created", sessionId: id, ownerId, resumeToken, viewerToken, idleExpiresInSeconds: SESSION_TTL_MS / 1000 });
     }
 
     if (msg.type === "resume-session") {
@@ -249,10 +266,14 @@ wss.on("connection", (socket, request) => {
     if (msg.type === "join-session") {
       if (request.headers.origin !== VIEWER_ORIGIN) return send(socket, { type: "error", message: "Viewer origin not allowed" });
       if (socket.sessionId) return send(socket, { type: "error", message: "This connection already joined a session" });
-      const id = typeof msg.sessionId === "string" ? msg.sessionId : "";
-      const session = sessions.get(id);
+      const suppliedOwnerId = typeof msg.ownerId === "string" ? msg.ownerId : "";
+      if (suppliedOwnerId && !/^[a-f0-9]{32}$/i.test(suppliedOwnerId)) {
+        return send(socket, { type: "error", message: "Invalid owner link" });
+      }
+      const id = suppliedOwnerId ? ownerSessions.get(suppliedOwnerId) : (typeof msg.sessionId === "string" ? msg.sessionId : "");
+      const session = id && sessions.get(id);
       if (!session || !tokenMatches(session.viewerToken, msg.viewerToken) || Date.now() - session.lastActivityAt > SESSION_TTL_MS) {
-        return send(socket, { type: "error", message: "Session not found or viewer link is invalid" });
+        return send(socket, { type: "error", message: suppliedOwnerId ? "Owner is not sharing right now" : "Session not found or viewer link is invalid" });
       }
       if (!session.sender || session.sender.readyState !== WebSocket.OPEN) {
         return send(socket, { type: "error", message: "Sender is not connected yet" });
