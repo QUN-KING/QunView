@@ -85,7 +85,8 @@ class WebRtcScreenStreamer(
     private var sessionId: String? = null
     private var resumeToken: String? = null
     private var viewerToken: String? = null
-    // The owner proof is private to this installation and is never placed in the invite URL.
+    // The owner proof authenticates persistent session creation over WSS.
+    // It stays in private app storage and is never placed in the viewer invite URL.
     // The public owner ID is a truncated SHA-256 digest of that private proof.
     private val ownerSecret = getOrCreateIdentityToken("owner_secret", 32)
     private val ownerId = MessageDigest.getInstance("SHA-256")
