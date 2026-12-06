@@ -255,13 +255,16 @@ class WebRtcScreenStreamer(
                                     sendControlReply(connection, "control-denied")
                                 }
                             }
-                            "release-control" -> revokeRemoteControlApproval(connection)
+                            "release-control" -> {
+                                revokeRemoteControlApproval(connection)
+                                QunViewAccessibilityService.instance?.clearPendingRemoteCommandsForViewer(viewerId)
+                            }
                             "back", "home", "tap", "swipe" -> {
                                 val accessibilityService = QunViewAccessibilityService.instance
                                 if (RemoteAssistancePolicy.canExecuteControl(allowRemoteAssistance, connection.approved,
                                         connection.remoteControlApproved, accessibilityService != null) &&
                                     accessibilityService != null && connection.approvedAccessibilityService === accessibilityService) {
-                                    accessibilityService.performRemoteCommand(command)
+                                    accessibilityService.performRemoteCommand(viewerId, command)
                                 } else if (connection.remoteControlApproved) {
                                     revokeRemoteControlApproval(connection)
                                 }
@@ -294,6 +297,7 @@ class WebRtcScreenStreamer(
     }
 
     @Synchronized fun denyRemoteControl() {
+        QunViewAccessibilityService.instance?.clearPendingRemoteCommands()
         viewers.values.forEach { connection ->
             revokeRemoteControlApproval(connection)
             sendControlReply(connection, "control-denied")
@@ -330,6 +334,7 @@ class WebRtcScreenStreamer(
     private fun closeViewer(viewerId: String) {
         val connection = viewers.remove(viewerId) ?: return
         revokeRemoteControlApproval(connection)
+        QunViewAccessibilityService.instance?.clearPendingRemoteCommandsForViewer(viewerId)
         connection.controlChannel?.unregisterObserver()
         connection.controlChannel?.close()
         connection.controlChannel?.dispose()
@@ -435,6 +440,7 @@ class WebRtcScreenStreamer(
         socket?.close(1000, "Sender stopped")
         socket = null
         retryExecutor.shutdownNow()
+        QunViewAccessibilityService.instance?.clearPendingRemoteCommands()
         closeAllPeers()
         pendingViewerIds.clear()
         try { capturer?.stopCapture() } catch (error: Exception) { Log.w(TAG, "Capture already stopped", error) }
