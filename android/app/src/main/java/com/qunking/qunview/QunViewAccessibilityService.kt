@@ -21,12 +21,14 @@ class QunViewAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var acceptingCommands = true
     @Volatile private var commandGeneration = 0L
+    private val authorizedViewerIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     // All controllers share one bounded FIFO, so Android never receives
     // overlapping QunView gestures from different approved viewers.
     private val commandQueue = SerialCommandQueue<QueuedRemoteCommand>(MAX_PENDING_COMMANDS) { queued, done ->
         mainHandler.post {
-            if (!acceptingCommands || queued.generation != commandGeneration) {
+            if (!acceptingCommands || queued.generation != commandGeneration ||
+                queued.viewerId !in authorizedViewerIds) {
                 done()
             } else {
                 dispatchQueuedCommand(queued.payload, done)
@@ -43,7 +45,7 @@ class QunViewAccessibilityService : AccessibilityService() {
     }
 
     fun performRemoteCommand(viewerId: String, command: JSONObject) {
-        if (!acceptingCommands || viewerId.isBlank()) return
+        if (!acceptingCommands || viewerId.isBlank() || viewerId !in authorizedViewerIds) return
         val safeCopy = try {
             JSONObject(command.toString())
         } catch (_: Exception) {
@@ -53,12 +55,18 @@ class QunViewAccessibilityService : AccessibilityService() {
         if (!accepted) Log.w(TAG, "Remote command queue full; rejected command from $viewerId")
     }
 
-    fun clearPendingRemoteCommandsForViewer(viewerId: String) {
+    fun authorizeRemoteCommandsForViewer(viewerId: String) {
+        if (acceptingCommands && viewerId.isNotBlank()) authorizedViewerIds.add(viewerId)
+    }
+
+    fun revokeRemoteCommandsForViewer(viewerId: String) {
+        authorizedViewerIds.remove(viewerId)
         commandQueue.removePending { it.viewerId == viewerId }
     }
 
     fun clearPendingRemoteCommands() {
         commandGeneration += 1L
+        authorizedViewerIds.clear()
         commandQueue.clear()
     }
 
