@@ -99,7 +99,7 @@ The encrypted artifact is only a backup; it is not required by later signed APK 
 
 ## Signed Android release APK
 
-After the one-time signing setup, run **Actions → Signed Android release APK → Run workflow** on `main`, or push a version tag beginning with `v`. The workflow signs with the permanent key, verifies the APK signature, uploads the APK artifact, and publishes a GitHub Release download.
+After the one-time signing setup, run **Actions → Signed Android release APK → Run workflow** on `main` to create a signed test APK artifact (90-day retention) without publishing it publicly. Only after the two-device checklist and Play Protect review pass, push a version tag beginning with `v` to publish a GitHub Release. The workflow signs with the permanent key and verifies the APK signature in both cases.
 
 ## Live deployment smoke check
 
