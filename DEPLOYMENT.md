@@ -58,6 +58,9 @@ Complete this checklist on two physical Android phones before calling a release 
 - [ ] Request to view from the viewer phone; verify the sender can Allow and Deny independently.
 - [ ] Deny once and confirm no screen frames are shown; request again and Allow.
 - [ ] Confirm the viewer sees the live screen only after the sender allows it.
+- [ ] Approve at least two viewers in the same session with Remote Assistance enabled; verify both approved viewers can send remote commands.
+- [ ] Send overlapping tap and swipe commands from both viewers; verify commands execute one at a time without gesture overlap.
+- [ ] Revoke one viewer while commands are pending; verify that viewer's queued commands are discarded while the other approved viewer remains authorized.
 - [ ] Start a session with Remote Assistance enabled and Accessibility active; verify the viewer's controls become available only after the owner approves that viewer request (the notification explicitly warns that approval also permits Back, Home, Tap and Swipe).
 - [ ] Start a separate session with Remote Assistance disabled; verify the approved viewer remains view-only and cannot execute Back, Home, tap, or swipe.
 - [ ] While sharing, turn off Remote Assistance or disable the Accessibility service and verify remote commands are revoked immediately.
