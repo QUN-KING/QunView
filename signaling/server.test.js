@@ -10,6 +10,7 @@ const WebSocket = require("ws");
 let serverProcess;
 let baseUrl;
 let wsUrl;
+let testClientIp = 1;
 
 async function freePort() {
   return new Promise((resolve, reject) => {
@@ -24,7 +25,11 @@ async function freePort() {
 
 function connect(url, origin) {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url, origin ? { headers: { Origin: origin } } : undefined);
+    // Give each ordinary test socket a distinct trusted test IP so the
+    // production per-IP limits do not make unrelated tests order-dependent.
+    const headers = { "CF-Connecting-IP": `192.0.2.${testClientIp++}` };
+    if (origin) headers.Origin = origin;
+    const socket = new WebSocket(url, { headers });
     socket.once("open", () => resolve(socket));
     socket.once("error", reject);
   });
@@ -58,7 +63,7 @@ before(async () => {
   wsUrl = `ws://127.0.0.1:${port}`;
   serverProcess = spawn(process.execPath, ["server.js"], {
     cwd: __dirname,
-    env: { ...process.env, PORT: String(port), TURN_URLS: "", TURN_SHARED_SECRET: "", CLOUDFLARE_TURN_KEY_ID: "", CLOUDFLARE_TURN_API_TOKEN: "" },
+    env: { ...process.env, PORT: String(port), TRUST_CF_CONNECTING_IP: "true", TURN_URLS: "", TURN_SHARED_SECRET: "", CLOUDFLARE_TURN_KEY_ID: "", CLOUDFLARE_TURN_API_TOKEN: "" },
     stdio: "ignore"
   });
   const deadline = Date.now() + 8000;
