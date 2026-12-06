@@ -261,9 +261,9 @@ class MainActivity : ComponentActivity() {
 
     private fun showMicrophoneChoice() {
         AlertDialog.Builder(this)
-            .setTitle("Share microphone audio?")
-            .setMessage("If enabled, each viewer you approve can hear live audio from this phone's microphone while you share. QunView does not record or save audio. You can continue with screen sharing only.")
-            .setPositiveButton("Allow microphone") { _, _ ->
+            .setTitle("Share this phone's audio?")
+            .setMessage("If enabled, each viewer you approve can hear the live microphone and supported app/game playback audio while you share. Android may block audio from apps that do not allow playback capture. QunView does not record or save audio. You can continue with screen sharing only.")
+            .setPositiveButton("Allow audio") { _, _ ->
                 if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     allowMicrophoneForSession = true
                     microphoneChoiceMadeForSession = true
