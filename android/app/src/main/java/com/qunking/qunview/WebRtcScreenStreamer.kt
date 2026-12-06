@@ -228,11 +228,12 @@ class WebRtcScreenStreamer(
                                 allowRemoteAssistance, connection.approved, accessibilityService != null)) {
                             connection.approvedAccessibilityService = accessibilityService
                             connection.remoteControlApproved = true
+                            accessibilityService.authorizeRemoteCommandsForViewer(viewerId)
                             sendControlReply(connection, "control-approved")
                         }
                     }
                     DataChannel.State.CLOSED, DataChannel.State.CLOSING ->
-                        revokeRemoteControlApproval(connection)
+                        revokeRemoteControlApproval(connection, viewerId)
                     else -> {}
                 }
             }
@@ -249,15 +250,16 @@ class WebRtcScreenStreamer(
                                     connection.remoteControlRequestPending = false
                                     connection.approvedAccessibilityService = accessibilityService
                                     connection.remoteControlApproved = true
+                                    accessibilityService.authorizeRemoteCommandsForViewer(viewerId)
                                     sendControlReply(connection, "control-approved")
                                 } else {
-                                    revokeRemoteControlApproval(connection)
+                                    revokeRemoteControlApproval(connection, viewerId)
                                     sendControlReply(connection, "control-denied")
                                 }
                             }
                             "release-control" -> {
-                                revokeRemoteControlApproval(connection)
-                                QunViewAccessibilityService.instance?.clearPendingRemoteCommandsForViewer(viewerId)
+                                revokeRemoteControlApproval(connection, viewerId)
+                                QunViewAccessibilityService.instance?.revokeRemoteCommandsForViewer(viewerId)
                             }
                             "back", "home", "tap", "swipe" -> {
                                 val accessibilityService = QunViewAccessibilityService.instance
@@ -266,7 +268,7 @@ class WebRtcScreenStreamer(
                                     accessibilityService != null && connection.approvedAccessibilityService === accessibilityService) {
                                     accessibilityService.performRemoteCommand(viewerId, command)
                                 } else if (connection.remoteControlApproved) {
-                                    revokeRemoteControlApproval(connection)
+                                    revokeRemoteControlApproval(connection, viewerId)
                                 }
                             }
                         }
@@ -289,17 +291,17 @@ class WebRtcScreenStreamer(
         sendSignal(JSONObject().put("type", "deny-viewer").put("viewerId", viewerId))
     }
 
-    private fun revokeRemoteControlApproval(connection: ViewerConnection) {
-        val hadRemoteControlState = connection.remoteControlApproved || connection.remoteControlRequestPending
+    private fun revokeRemoteControlApproval(connection: ViewerConnection, viewerId: String) {
         connection.remoteControlApproved = false
         connection.remoteControlRequestPending = false
         connection.approvedAccessibilityService = null
+        QunViewAccessibilityService.instance?.revokeRemoteCommandsForViewer(viewerId)
     }
 
     @Synchronized fun denyRemoteControl() {
         QunViewAccessibilityService.instance?.clearPendingRemoteCommands()
-        viewers.values.forEach { connection ->
-            revokeRemoteControlApproval(connection)
+        viewers.forEach { (viewerId, connection) ->
+            revokeRemoteControlApproval(connection, viewerId)
             sendControlReply(connection, "control-denied")
         }
     }
@@ -333,8 +335,8 @@ class WebRtcScreenStreamer(
 
     private fun closeViewer(viewerId: String) {
         val connection = viewers.remove(viewerId) ?: return
-        revokeRemoteControlApproval(connection)
-        QunViewAccessibilityService.instance?.clearPendingRemoteCommandsForViewer(viewerId)
+        revokeRemoteControlApproval(connection, viewerId)
+        QunViewAccessibilityService.instance?.revokeRemoteCommandsForViewer(viewerId)
         connection.controlChannel?.unregisterObserver()
         connection.controlChannel?.close()
         connection.controlChannel?.dispose()
