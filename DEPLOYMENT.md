@@ -107,3 +107,8 @@ After the Render services are deployed, run the GitHub Actions workflow **Live d
 ## Protecting the main branch
 
 The repository currently has no confirmed active protection rule for `main`. In GitHub, open Settings → Branches → Add branch protection rule (or Settings → Rules → Rulesets → New branch ruleset) and target `main`. Enable **Require a pull request before merging**, **Require status checks to pass before merging**, and **Block force pushes**. Select the exact job checks `signaling-tests` and `debug-apk` as required checks, then save and verify the rule is active. The workflows run on every pull request so these checks are available even for documentation-only changes. Do not require an approval count that prevents the repository owner from merging their own changes if no second reviewer is available.
+
+
+## Stable owner invite link
+
+QunView stores a random owner ID and viewer-link token in the Android app's private preferences. The signaling service maps that owner ID to the currently active session. The same private viewer URL can therefore be reused across later sharing sessions without provisioning a database. It does not keep the screen online when sharing is stopped, and viewers still require owner approval for every session. Clearing app data or reinstalling the app resets the identity and link. The signaling service's active session map remains in memory, so viewers wait/retry while the owner is not sharing or while the service restarts.

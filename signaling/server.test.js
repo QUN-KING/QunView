@@ -332,3 +332,56 @@ test("session capacity is four viewers by default", async () => {
   viewers.forEach(viewer => viewer.close());
   fifth.close();
 });
+
+test("stable owner invite link works across separate sharing sessions", async () => {
+  const ownerId = "ab".repeat(16);
+  const viewerToken = "cd".repeat(32);
+  const firstSender = await connect(wsUrl);
+  const firstCreatedPromise = nextMessage(firstSender, m => m.type === "session-created");
+  send(firstSender, { type: "create-session", ownerId, viewerToken });
+  const firstCreated = await firstCreatedPromise;
+  assert.equal(firstCreated.ownerId, ownerId);
+  assert.equal(firstCreated.viewerToken, viewerToken);
+
+  const firstViewer = await connect(wsUrl, "https://qunview-viewer.onrender.com");
+  const firstWaiting = nextMessage(firstViewer, m => m.type === "waiting-for-sender-approval");
+  const firstRequest = nextMessage(firstSender, m => m.type === "viewer-join-request");
+  send(firstViewer, { type: "join-session", ownerId, viewerToken });
+  const [, firstJoin] = await Promise.all([firstWaiting, firstRequest]);
+  const firstApproved = nextMessage(firstViewer, m => m.type === "sender-approved-viewer");
+  send(firstSender, { type: "approve-viewer", viewerId: firstJoin.viewerId });
+  await firstApproved;
+
+  const ended = nextMessage(firstViewer, m => m.type === "session-ended");
+  send(firstSender, { type: "end-session" });
+  await ended;
+  firstSender.close();
+  firstViewer.close();
+
+  const secondSender = await connect(wsUrl);
+  const secondCreatedPromise = nextMessage(secondSender, m => m.type === "session-created");
+  send(secondSender, { type: "create-session", ownerId, viewerToken });
+  const secondCreated = await secondCreatedPromise;
+  assert.notEqual(secondCreated.sessionId, firstCreated.sessionId);
+  assert.equal(secondCreated.ownerId, ownerId);
+  assert.equal(secondCreated.viewerToken, viewerToken);
+
+  const wrongViewer = await connect(wsUrl, "https://qunview-viewer.onrender.com");
+  const rejected = nextMessage(wrongViewer, m => m.type === "error");
+  send(wrongViewer, { type: "join-session", ownerId, viewerToken: "ef".repeat(32) });
+  assert.match((await rejected).message, /Owner is not sharing/);
+  wrongViewer.close();
+
+  const secondViewer = await connect(wsUrl, "https://qunview-viewer.onrender.com");
+  const secondWaiting = nextMessage(secondViewer, m => m.type === "waiting-for-sender-approval");
+  const secondRequest = nextMessage(secondSender, m => m.type === "viewer-join-request");
+  send(secondViewer, { type: "join-session", ownerId, viewerToken });
+  const [, secondJoin] = await Promise.all([secondWaiting, secondRequest]);
+  const secondApproved = nextMessage(secondViewer, m => m.type === "sender-approved-viewer");
+  send(secondSender, { type: "approve-viewer", viewerId: secondJoin.viewerId });
+  await secondApproved;
+
+  send(secondSender, { type: "end-session" });
+  secondSender.close();
+  secondViewer.close();
+});

@@ -27,6 +27,7 @@ import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import java.nio.ByteBuffer
+import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
@@ -74,6 +75,8 @@ class WebRtcScreenStreamer(
     private var sessionId: String? = null
     private var resumeToken: String? = null
     private var viewerToken: String? = null
+    private val ownerId = getOrCreateIdentityToken("owner_id", 16)
+    private val persistentViewerToken = getOrCreateIdentityToken("viewer_token", 32)
     private var retryDelay = 2L
     private var retryPending = false
     private val retryExecutor = Executors.newSingleThreadScheduledExecutor()
@@ -95,7 +98,7 @@ class WebRtcScreenStreamer(
                 val token = resumeToken
                 val payload = if (id != null && token != null)
                     JSONObject().put("type", "resume-session").put("sessionId", id).put("resumeToken", token)
-                else JSONObject().put("type", "create-session")
+                else createSessionMessage()
                 webSocket.send(payload.toString())
             }
             override fun onMessage(webSocket: WebSocket, text: String) { if (!stopped) handleSignal(text) }
@@ -359,7 +362,7 @@ class WebRtcScreenStreamer(
                     viewerToken = message.getString("viewerToken")
                     retryDelay = 2L
                     retryPending = false
-                    onSessionReady("$VIEWER_BASE_URL/?session=$sessionId&key=$viewerToken")
+                    onSessionReady("$VIEWER_BASE_URL/?owner=$ownerId&key=$viewerToken")
                 }
                 "session-resumed" -> {
                     retryDelay = 2L
@@ -420,10 +423,10 @@ class WebRtcScreenStreamer(
                     if (msg == "Session cannot be resumed" && socket != null) {
                         sessionId = null
                         resumeToken = null
-                        viewerToken = null
+                        viewerToken = persistentViewerToken
                         closeAllPeers()
                         pendingViewerIds.clear()
-                        socket?.send(JSONObject().put("type", "create-session").toString())
+                        socket?.send(createSessionMessage().toString())
                     } else onError(msg)
                 }
             }
@@ -431,6 +434,22 @@ class WebRtcScreenStreamer(
             Log.e(TAG, "Invalid signaling message", error)
             onError("Received an invalid connection message.")
         }
+    }
+
+    private fun createSessionMessage(): JSONObject =
+        JSONObject().put("type", "create-session")
+            .put("ownerId", ownerId)
+            .put("viewerToken", persistentViewerToken)
+
+    private fun getOrCreateIdentityToken(key: String, byteCount: Int): String {
+        val preferences = context.getSharedPreferences("qunview_identity", Context.MODE_PRIVATE)
+        val existing = preferences.getString(key, null)
+        if (existing != null && existing.matches(Regex("^[a-f0-9]{${byteCount * 2}}$"))) return existing
+        val bytes = ByteArray(byteCount)
+        SecureRandom().nextBytes(bytes)
+        val token = bytes.joinToString("") { "%02x".format(it) }
+        check(preferences.edit().putString(key, token).commit()) { "Unable to save QunView device identity" }
+        return token
     }
 
     private fun sendSignal(message: JSONObject) { if (!stopped) socket?.send(message.toString()) }
