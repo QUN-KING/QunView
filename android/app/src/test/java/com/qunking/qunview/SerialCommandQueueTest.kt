@@ -56,7 +56,9 @@ class SerialCommandQueueTest {
         assertEquals(listOf("viewer-a:1", "viewer-b:2"), dispatched)
         completions.removeFirst().invoke()
         queue.enqueue("viewer-c" to 4)
+        queue.enqueue("viewer-d" to 5)
         queue.clear()
+        completions.removeFirst().invoke()
         assertEquals(listOf("viewer-a:1", "viewer-b:2", "viewer-c:4"), dispatched)
     }
 }
