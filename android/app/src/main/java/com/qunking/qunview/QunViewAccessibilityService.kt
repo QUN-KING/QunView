@@ -42,6 +42,7 @@ class QunViewAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         clearPendingRemoteCommands()
+        ScreenShareService.revokeRemoteControlForAccessibilityChange()
     }
 
     fun performRemoteCommand(viewerId: String, command: JSONObject) {
