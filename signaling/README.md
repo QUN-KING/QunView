@@ -23,3 +23,6 @@ The health endpoint is `/health`. WebSocket clients connect to the same host usi
 ## Tests
 
 Run `npm install` and `npm test` to exercise the health endpoint, session creation, viewer approval, signaling relay, session teardown, and one-viewer limit.
+
+
+Stable invite links use a device-generated owner ID and 256-bit viewer token supplied when a sender creates a session. The server maps that owner ID to the current in-memory session; the viewer link remains the same across sessions, while each screen-sharing session and each viewer approval remain temporary. Do not log or disclose viewer tokens.
