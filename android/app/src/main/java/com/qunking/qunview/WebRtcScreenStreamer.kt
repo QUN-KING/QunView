@@ -8,7 +8,7 @@ import androidx.core.content.ContextCompat
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
-import android.media.projection.AudioPlaybackCaptureConfiguration
+import android.media.AudioPlaybackCaptureConfiguration
 import android.os.Build
 import android.util.Log
 import okhttp3.OkHttpClient
