@@ -208,7 +208,7 @@ class WebRtcScreenStreamer(
                 .build()
             val minBuffer = AudioRecord.getMinBufferSize(48_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (minBuffer <= 0) return
-            recorder = AudioRecord.Builder()
+            val activeRecorder = AudioRecord.Builder()
                 .setAudioFormat(AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(48_000)
@@ -217,18 +217,19 @@ class WebRtcScreenStreamer(
                 .setBufferSizeInBytes(maxOf(minBuffer, 48_000 / 5 * 2))
                 .setAudioPlaybackCaptureConfig(config)
                 .build()
-            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                recorder.release()
+            recorder = activeRecorder
+            if (activeRecorder.state != AudioRecord.STATE_INITIALIZED) {
+                activeRecorder.release()
                 return
             }
-            recorder.startRecording()
-            playbackAudioRecord = recorder
+            activeRecorder.startRecording()
+            playbackAudioRecord = activeRecorder
             playbackCaptureRunning = true
             playbackAudioThread = Thread({
                 val samples = ShortArray(960)
                 while (playbackCaptureRunning && !stopped) {
                     val count = try {
-                        recorder.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
+                        activeRecorder.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
                     } catch (error: Exception) {
                         Log.w(TAG, "Internal playback audio read stopped", error)
                         break
