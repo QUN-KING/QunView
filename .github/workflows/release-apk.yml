@@ -79,7 +79,10 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      # Manual runs create a private test artifact only. Publish publicly only
+      # after the physical-device checklist and release review, by pushing a v* tag.
       - name: Publish direct APK download on GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -87,11 +90,7 @@ jobs:
           set -euo pipefail
           apk="$(find android/app/build/outputs/apk/release -name '*.apk' -print -quit)"
           test -n "$apk"
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            tag="$GITHUB_REF_NAME"
-          else
-            tag="v1.0.${GITHUB_RUN_NUMBER}"
-          fi
+          tag="$GITHUB_REF_NAME"
           gh release create "$tag" "$apk#QunView Android APK" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
