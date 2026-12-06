@@ -20,7 +20,7 @@ The key-generation workflow creates the encrypted backup; it does not automatica
 
 ## Create a signed release APK
 
-After both repository secrets are configured, open **Actions → Signed Android release APK → Run workflow** on `main`. Alternatively, push a version tag beginning with `v`.
+After both repository secrets are configured, open **Actions → Signed Android release APK → Run workflow** on `main` to build a signed test APK artifact without publishing a public release. Only after the two-device checklist and release review pass, publish by pushing a version tag beginning with `v`.
 
 The workflow:
 - checks both secrets are present;
@@ -28,7 +28,8 @@ The workflow:
 - verifies the `qunview-release` alias and password;
 - builds and signs the release APK;
 - verifies the APK signature with `apksigner`;
-- uploads `qunview-signed-release-apk` for 90 days and publishes a GitHub Release;
+- uploads `qunview-signed-release-apk` for 90 days;
+- publishes a GitHub Release only for a pushed `v*` tag, never for a manual workflow run;
 - removes the temporary JKS from the runner.
 
 If either secret is missing or invalid, signing fails. The workflow does not generate or replace the permanent key.
