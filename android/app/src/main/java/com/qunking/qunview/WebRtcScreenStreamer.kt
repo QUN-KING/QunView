@@ -228,7 +228,7 @@ class WebRtcScreenStreamer(
                                 allowRemoteAssistance, connection.approved, accessibilityService != null)) {
                             connection.approvedAccessibilityService = accessibilityService
                             connection.remoteControlApproved = true
-                            accessibilityService.authorizeRemoteCommandsForViewer(viewerId)
+                            accessibilityService?.authorizeRemoteCommandsForViewer(viewerId)
                             sendControlReply(connection, "control-approved")
                         }
                     }
@@ -250,7 +250,7 @@ class WebRtcScreenStreamer(
                                     connection.remoteControlRequestPending = false
                                     connection.approvedAccessibilityService = accessibilityService
                                     connection.remoteControlApproved = true
-                                    accessibilityService.authorizeRemoteCommandsForViewer(viewerId)
+                                    accessibilityService?.authorizeRemoteCommandsForViewer(viewerId)
                                     sendControlReply(connection, "control-approved")
                                 } else {
                                     revokeRemoteControlApproval(connection, viewerId)
