@@ -36,7 +36,7 @@ Then build and test the Android app.
 - Use only HTTPS/WSS. Do not put long-lived secrets in the Android app or viewer URL.
 - Verify Android MediaProjection consent, foreground notification behavior, stop/revoke handling, and app uninstall behavior on real devices.
 - Do not treat a successful APK build as proof that live screen sharing works. Test on two separate Android phones and different networks.
-- If microphone audio is enabled, verify the per-session **Allow microphone / Screen only** choice, Android permission prompt, live audio on the viewer, denial behavior, and that ending sharing stops microphone capture. Internal app playback audio is not implemented in this build.
+- If audio is enabled, verify the per-session **Allow audio / Screen only** choice, Android RECORD_AUDIO permission, live microphone and internal playback audio on the viewer, denial behavior, and that ending sharing stops both captures. Internal playback capture is limited by Android: only media/game usages from apps that permit capture can be heard; protected or opted-out app audio remains unavailable. Audio is streamed live and is not recorded or saved.
 
 QunView does not record or save screen video. Optional remote assistance (Back, Home, tap, and swipe) is supported only when the device owner separately enables the QunView Accessibility service in Android settings. Screen viewing does not require enabling remote assistance.
 
@@ -61,6 +61,7 @@ Complete this checklist on two physical Android phones before calling a release 
 - [ ] Approve at least two viewers in the same session with Remote Assistance enabled; verify both approved viewers can send remote commands.
 - [ ] Send overlapping tap and swipe commands from both viewers; verify commands execute one at a time without gesture overlap.
 - [ ] Revoke one viewer while commands are pending; verify that viewer's queued commands are discarded while the other approved viewer remains authorized.
+- [ ] Start a session with **Allow audio**; play media in an app that permits playback capture and verify the viewer hears it, then speak near the sender phone and verify microphone audio too. Tap the viewer page once if browser autoplay policy requires a gesture. Test an app that blocks capture and verify QunView continues sharing video without claiming protected audio is available.
 - [ ] Start a session with Remote Assistance enabled and Accessibility active; verify the viewer's controls become available only after the owner approves that viewer request (the notification explicitly warns that approval also permits Back, Home, Tap and Swipe).
 - [ ] Start a separate session with Remote Assistance disabled; verify the approved viewer remains view-only and cannot execute Back, Home, tap, or swipe.
 - [ ] While sharing, turn off Remote Assistance or disable the Accessibility service and verify remote commands are revoked immediately.
