@@ -14,6 +14,7 @@ QunView is an Android screen-sharing and optional remote-assistance project.
 - Remote control supports multiple independently approved viewers. Commands from all approved viewers are serialized in a shared FIFO queue so gestures do not execute simultaneously; revoking a viewer removes that viewer's pending commands.
 - Optional microphone audio is sent live only after the owner chooses **Allow microphone** for that session and grants Android's microphone permission; choosing **Screen only** keeps audio off. QunView does not record or save microphone audio.
 - Internal audio from other apps is not yet supported. Android playback capture is limited by Android version, audio usage, and each source app's capture policy.
+- The viewer invite link is stable for the lifetime of the app's local QunView identity. The owner can reuse the same private link in later sharing sessions; viewers still require owner approval each time. Clearing app data or reinstalling the app creates a new identity.
 - A temporary sender signaling interruption can recover without asking the same still-connected viewer to request viewing permission again. A new viewer socket needs fresh approval.
 - A viewer's viewing approval is retained only for that same connected viewer socket during a temporary sender signaling interruption; new viewer connections require fresh owner approval.
 
