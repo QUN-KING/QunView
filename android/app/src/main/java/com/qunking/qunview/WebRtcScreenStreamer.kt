@@ -5,6 +5,11 @@ import android.content.Intent
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.projection.AudioPlaybackCaptureConfiguration
+import android.os.Build
 import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -53,6 +58,7 @@ class WebRtcScreenStreamer(
     private data class ViewerConnection(
         val peer: PeerConnection,
         var controlChannel: DataChannel? = null,
+        var internalAudioChannel: DataChannel? = null,
         val pendingRemoteIce: MutableList<IceCandidate> = mutableListOf(),
         @Volatile var approved: Boolean = true,
         @Volatile var remoteControlApproved: Boolean = false,
@@ -70,6 +76,9 @@ class WebRtcScreenStreamer(
     private var videoTrack: VideoTrack? = null
     private var microphoneSource: org.webrtc.AudioSource? = null
     private var microphoneTrack: org.webrtc.AudioTrack? = null
+    @Volatile private var playbackCaptureRunning = false
+    @Volatile private var playbackAudioRecord: AudioRecord? = null
+    private var playbackAudioThread: Thread? = null
     private var egl: EglBase? = null
     private var textureHelper: SurfaceTextureHelper? = null
     private var sessionId: String? = null
@@ -161,6 +170,7 @@ class WebRtcScreenStreamer(
         textureHelper = SurfaceTextureHelper.create("QunViewScreenCapture", egl!!.eglBaseContext)
         capturer!!.initialize(textureHelper, context, videoSource!!.capturerObserver)
         capturer!!.startCapture(720, 1280, 15)
+        startInternalPlaybackCapture()
         videoTrack = factory!!.createVideoTrack("QunViewScreenTrack", videoSource)
         videoTrack!!.setEnabled(true)
         if (allowMicrophone && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -176,6 +186,84 @@ class WebRtcScreenStreamer(
                 microphoneSource = null
             }
         }
+    }
+
+    /**
+     * Captures only app playback that Android permits for MediaProjection.
+     * PCM is sent over a separate low-latency WebRTC data channel; it is never stored.
+     */
+    private fun startInternalPlaybackCapture() {
+        if (!allowMicrophone ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val projection = try { capturer?.getMediaProjection() } catch (error: Exception) {
+            Log.w(TAG, "MediaProjection is unavailable for playback audio", error)
+            null
+        } ?: return
+        var recorder: AudioRecord? = null
+        try {
+            val config = AudioPlaybackCaptureConfiguration.Builder(projection)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .build()
+            val minBuffer = AudioRecord.getMinBufferSize(48_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            if (minBuffer <= 0) return
+            recorder = AudioRecord.Builder()
+                .setAudioFormat(AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(48_000)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .build())
+                .setBufferSizeInBytes(maxOf(minBuffer, 48_000 / 5 * 2))
+                .setAudioPlaybackCaptureConfig(config)
+                .build()
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                recorder.release()
+                return
+            }
+            recorder.startRecording()
+            playbackAudioRecord = recorder
+            playbackCaptureRunning = true
+            playbackAudioThread = Thread({
+                val samples = ShortArray(960)
+                while (playbackCaptureRunning && !stopped) {
+                    val count = try {
+                        recorder.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
+                    } catch (error: Exception) {
+                        Log.w(TAG, "Internal playback audio read stopped", error)
+                        break
+                    }
+                    if (count <= 0) continue
+                    val packet = ByteBuffer.allocate(count * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    for (index in 0 until count) packet.putShort(samples[index])
+                    packet.flip()
+                    viewers.values.forEach { viewer ->
+                        val channel = viewer.internalAudioChannel
+                        if (channel != null && channel.state() == DataChannel.State.OPEN &&
+                            channel.bufferedAmount() < 96L * 1024L) {
+                            try { channel.send(DataChannel.Buffer(packet.asReadOnlyBuffer(), true)) }
+                            catch (error: Exception) { Log.w(TAG, "Could not forward an internal audio frame", error) }
+                        }
+                    }
+                }
+            }, "QunViewPlaybackAudio").apply { isDaemon = true; start() }
+        } catch (error: Exception) {
+            Log.w(TAG, "Internal app audio is unavailable; screen and microphone sharing continue", error)
+            playbackCaptureRunning = false
+            playbackAudioRecord = null
+            try { recorder?.stop() } catch (_: Exception) {}
+            recorder?.release()
+        }
+    }
+
+    private fun stopInternalPlaybackCapture() {
+        playbackCaptureRunning = false
+        val recorder = playbackAudioRecord
+        playbackAudioRecord = null
+        try { recorder?.stop() } catch (_: Exception) {}
+        try { recorder?.release() } catch (_: Exception) {}
+        playbackAudioThread?.interrupt()
+        playbackAudioThread = null
     }
 
     private fun fetchIceServers(): List<PeerConnection.IceServer> =
@@ -216,6 +304,10 @@ class WebRtcScreenStreamer(
         viewers[viewerId] = connection
         peer.addTrack(videoTrack, listOf("QunViewScreenStream"))
         microphoneTrack?.let { peer.addTrack(it, listOf("QunViewMicrophoneStream")) }
+        if (playbackAudioRecord != null) {
+            val audioInit = DataChannel.Init().apply { ordered = false; maxRetransmits = 0 }
+            connection.internalAudioChannel = peer.createDataChannel("qunview-internal-audio", audioInit)
+        }
         val observedControlChannel = peer.createDataChannel("qunview-control", DataChannel.Init())
         connection.controlChannel = observedControlChannel
         observedControlChannel.registerObserver(object : DataChannel.Observer {
@@ -343,6 +435,8 @@ class WebRtcScreenStreamer(
         connection.controlChannel?.unregisterObserver()
         connection.controlChannel?.close()
         connection.controlChannel?.dispose()
+        connection.internalAudioChannel?.close()
+        connection.internalAudioChannel?.dispose()
         connection.peer.close()
         connection.peer.dispose()
     }
@@ -464,6 +558,7 @@ class WebRtcScreenStreamer(
         QunViewAccessibilityService.instance?.clearPendingRemoteCommands()
         closeAllPeers()
         pendingViewerIds.clear()
+        stopInternalPlaybackCapture()
         try { capturer?.stopCapture() } catch (error: Exception) { Log.w(TAG, "Capture already stopped", error) }
         capturer?.dispose(); capturer = null
         microphoneTrack?.dispose(); microphoneTrack = null
