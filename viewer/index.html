@@ -1,3 +1,44 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101827"><meta name="referrer" content="no-referrer"><title>QunView — Live screen assistance</title><link rel="stylesheet" href="styles.css"></head>
-<body><main class="shell"><header class="brand"><span class="mark">Q</span><div><h1>QunView</h1><p>Permission-based live screen assistance</p></div></header><section class="panel"><div class="status"><span class="dot"></span><span id="status">Not connected</span></div><div class="screen" id="screenArea"><div id="placeholder" class="placeholder"><div class="screen-icon">▣</div><h2>Waiting for a screen</h2><p>Open the QunView sharing link after the sender starts sharing.</p></div><video id="remoteVideo" autoplay playsinline muted></video><audio id="remoteAudio" autoplay controls hidden></audio></div><div class="controls"><button id="backBtn" disabled>Back</button><button id="homeBtn" disabled>Home</button><button id="helpBtn" disabled>Request remote help</button></div><p class="notice">The phone owner approves every viewer individually. If audio is enabled, microphone and supported app/game playback audio are streamed live and are not recorded. Tap the screen once if your browser asks to play audio. Some apps block playback capture. If Remote Assistance is enabled on the phone, an approved viewer can use Back, Home, Tap and Swipe; otherwise viewing is read-only. The owner can stop sharing at any time.</p></section><footer>Screen frames are not recorded or saved by QunView.</footer></main><script src="viewer.js"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101827">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Open a private QunView link in Chrome or another modern browser to view a phone screen with its owner's permission.">
+  <title>QunView — Live screen assistance</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="brand">
+      <span class="mark">Q</span>
+      <div>
+        <h1>QunView</h1>
+        <p>Permission-based live screen assistance</p>
+      </div>
+    </header>
+    <section class="panel">
+      <div class="status"><span class="dot"></span><span id="status">Not connected</span></div>
+      <div class="screen" id="screenArea">
+        <div id="placeholder" class="placeholder">
+          <div class="screen-icon">▣</div>
+          <h2>Waiting for a screen</h2>
+          <p>Open your private QunView link in Chrome on Android, or in another modern browser. The phone owner must start sharing and approve your request.</p>
+        </div>
+        <video id="remoteVideo" autoplay playsinline muted></video>
+        <audio id="remoteAudio" autoplay controls hidden></audio>
+      </div>
+      <div class="controls">
+        <button id="backBtn" disabled>Back</button>
+        <button id="homeBtn" disabled>Home</button>
+        <button id="helpBtn" disabled>Request remote help</button>
+      </div>
+      <p class="notice">No QunView app installation is needed on the viewing phone. After the owner approves viewing, the screen appears here. If the owner has enabled Remote Assistance and approves your request, use the video area for Tap and Swipe, or use Back and Home. Remote controls require the owner's Android Accessibility setup. The owner can deny requests or stop sharing at any time.</p>
+      <p class="notice">Audio is available only when the owner enables it for that session and grants Android permission. Tap the screen if your browser asks to start audio. Some apps block playback capture. Screen and audio are streamed live and are not recorded or saved by QunView.</p>
+    </section>
+    <footer>Private link required · Owner approval required · Screen frames are not recorded or saved</footer>
+  </main>
+  <script src="viewer.js"></script>
+</body>
+</html>
