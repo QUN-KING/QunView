@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
     private var microphoneChoiceMadeForSession = false
     private var mainButton: Button? = null
     private var remoteAssistanceButton: Button? = null
+    private var recordingButton: Button? = null
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -62,7 +63,8 @@ class MainActivity : ComponentActivity() {
                     refreshMainButton()
                 }
                 ScreenShareService.ACTION_SHARING_STARTED,
-                ScreenShareService.ACTION_SHARING_STOPPED -> refreshMainButton()
+                ScreenShareService.ACTION_SHARING_STOPPED,
+                ScreenShareService.ACTION_RECORDING_STATE_CHANGED -> refreshMainButton()
                 ScreenShareService.ACTION_ERROR -> {
                     val message = intent.getStringExtra(ScreenShareService.EXTRA_ERROR) ?: "Screen sharing could not start."
                     AlertDialog.Builder(this@MainActivity).setTitle("QunView").setMessage(message).setPositiveButton("OK", null).show()
@@ -104,6 +106,9 @@ class MainActivity : ComponentActivity() {
                 if (ScreenShareService.isActive) stopScreenSharing() else beginStartFlow()
             }
         }
+        recordingButton = Button(this).apply {
+            setOnClickListener { toggleLocalRecording() }
+        }
         remoteAssistanceButton = Button(this).apply {
             setOnClickListener { toggleRemoteAssistance() }
         }
@@ -121,6 +126,7 @@ class MainActivity : ComponentActivity() {
                 text = "View history"
                 setOnClickListener { startActivity(Intent(this@MainActivity, HistoryActivity::class.java)) }
             })
+            addView(recordingButton)
             addView(remoteAssistanceButton)
             addView(status)
         }
@@ -142,6 +148,7 @@ class MainActivity : ComponentActivity() {
             addAction(ScreenShareService.ACTION_ERROR)
             addAction(ScreenShareService.ACTION_SHARING_STARTED)
             addAction(ScreenShareService.ACTION_SHARING_STOPPED)
+            addAction(ScreenShareService.ACTION_RECORDING_STATE_CHANGED)
         }
         ContextCompat.registerReceiver(this, serviceEvents, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
@@ -153,11 +160,29 @@ class MainActivity : ComponentActivity() {
         val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
         val enabled = preferences.getBoolean("remote_assistance_enabled", false)
         val accessibilityReady = isAccessibilityServiceEnabled()
+        recordingButton?.visibility = if (ScreenShareService.isActive) android.view.View.VISIBLE else android.view.View.GONE
+        recordingButton?.text = if (ScreenShareService.isRecording) "Stop screen recording" else "Save screen video"
         remoteAssistanceButton?.text = when {
             !enabled -> "Remote Assistance: Off (tap to enable)"
             !accessibilityReady -> "Remote Assistance: Setup required"
             else -> "Remote Assistance: On (tap to turn off)"
         }
+    }
+
+
+    private fun toggleLocalRecording() {
+        if (ScreenShareService.isRecording) {
+            startService(Intent(this, ScreenShareService::class.java).setAction(ScreenShareService.ACTION_STOP_RECORDING))
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Save screen video on this phone?")
+            .setMessage("QunView will save an MP4 of the shared screen in Movies/QunView. The video stays on this phone and is not sent to viewers or uploaded by QunView. Recording is visible while sharing and you can stop it at any time.")
+            .setPositiveButton("Start recording") { _, _ ->
+                startService(Intent(this, ScreenShareService::class.java).setAction(ScreenShareService.ACTION_START_RECORDING))
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun toggleRemoteAssistance() {
