@@ -127,6 +127,8 @@ class ScreenShareService : Service() {
     private fun showViewerRequestNotification(viewerId: String) {
         if (!pendingViewerIds.add(viewerId)) return
         AuditHistory.record(this, "VIEWER_REQUESTED", "Viewer " + viewerId.take(8))
+        sendBroadcast(Intent(ACTION_VIEWER_REQUEST_PENDING).setPackage(packageName)
+            .putExtra(EXTRA_VIEWER_ID, viewerId))
         getSystemService(NotificationManager::class.java)
             .notify(viewerNotificationId(viewerId), buildViewerRequestNotification(viewerId))
     }
@@ -248,6 +250,8 @@ class ScreenShareService : Service() {
             activeInstance?.revokeRemoteControlForAccessibilityChange()
         }
 
+        fun pendingViewerRequests(): List<String> = activeInstance?.pendingViewerIds?.toList() ?: emptyList()
+
         @Volatile var isActive = false
             private set
 
@@ -258,6 +262,7 @@ class ScreenShareService : Service() {
         const val ACTION_START_RECORDING = "com.qunking.qunview.START_RECORDING"
         const val ACTION_STOP_RECORDING = "com.qunking.qunview.STOP_RECORDING"
         const val ACTION_RECORDING_STATE_CHANGED = "com.qunking.qunview.RECORDING_STATE_CHANGED"
+        const val ACTION_VIEWER_REQUEST_PENDING = "com.qunking.qunview.VIEWER_REQUEST_PENDING"
         const val ACTION_SHARING_STARTED = "com.qunking.qunview.SHARING_STARTED"
         const val ACTION_SHARING_STOPPED = "com.qunking.qunview.SHARING_STOPPED"
         const val ACTION_APPROVE_VIEWER = "com.qunking.qunview.APPROVE_VIEWER"
