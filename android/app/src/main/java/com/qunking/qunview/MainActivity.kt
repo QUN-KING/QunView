@@ -24,6 +24,8 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : ComponentActivity() {
     private var receiverRegistered = false
+    private var activityResumed = false
+    private val displayedViewerDialogs = mutableSetOf<String>()
     private var startAfterAccessibilitySettings = false
     private var pendingStartAfterNotificationPermission = false
     private var allowRemoteAssistanceForSession = false
@@ -65,6 +67,10 @@ class MainActivity : ComponentActivity() {
                 ScreenShareService.ACTION_SHARING_STARTED,
                 ScreenShareService.ACTION_SHARING_STOPPED,
                 ScreenShareService.ACTION_RECORDING_STATE_CHANGED -> refreshMainButton()
+                ScreenShareService.ACTION_VIEWER_REQUEST_PENDING -> {
+                    val viewerId = intent.getStringExtra(ScreenShareService.EXTRA_VIEWER_ID)
+                    if (activityResumed && viewerId != null) showViewerApprovalDialog(viewerId)
+                }
                 ScreenShareService.ACTION_ERROR -> {
                     val message = intent.getStringExtra(ScreenShareService.EXTRA_ERROR) ?: "Screen sharing could not start."
                     AlertDialog.Builder(this@MainActivity).setTitle("QunView").setMessage(message).setPositiveButton("OK", null).show()
@@ -113,7 +119,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { toggleRemoteAssistance() }
         }
         val status = TextView(this).apply {
-            text = "Approve or deny each viewer from their notification. You can stop sharing at any time."
+            text = "Approve viewers here or from the notification. You can stop sharing at any time."
             textSize = 14f
             setPadding(24, 12, 24, 12)
         }
@@ -149,6 +155,7 @@ class MainActivity : ComponentActivity() {
             addAction(ScreenShareService.ACTION_SHARING_STARTED)
             addAction(ScreenShareService.ACTION_SHARING_STOPPED)
             addAction(ScreenShareService.ACTION_RECORDING_STATE_CHANGED)
+            addAction(ScreenShareService.ACTION_VIEWER_REQUEST_PENDING)
         }
         ContextCompat.registerReceiver(this, serviceEvents, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
@@ -359,6 +366,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        activityResumed = true
+        ScreenShareService.pendingViewerRequests().forEach { showViewerApprovalDialog(it) }
         refreshMainButton()
         if (startAfterAccessibilitySettings) {
             startAfterAccessibilitySettings = false
@@ -367,6 +376,40 @@ class MainActivity : ComponentActivity() {
                 preferences.getBoolean("remote_assistance_enabled", false) && isAccessibilityServiceEnabled()
             requestScreenPermission()
         }
+    }
+
+    override fun onPause() {
+        activityResumed = false
+        super.onPause()
+    }
+
+    private fun showViewerApprovalDialog(viewerId: String) {
+        if (!displayedViewerDialogs.add(viewerId)) return
+        val remoteEnabled = getSharedPreferences("qunking_preferences", MODE_PRIVATE)
+            .getBoolean("remote_assistance_enabled", false) && isAccessibilityServiceEnabled()
+        val message = if (remoteEnabled) {
+            "Viewer ${viewerId.take(8)} requests access to your screen. If you allow, they may also request Back, Home, Tap and Swipe control. Only allow someone you trust."
+        } else {
+            "Viewer ${viewerId.take(8)} requests view-only access to your shared screen. Only allow someone you trust."
+        }
+        AlertDialog.Builder(this)
+            .setTitle("QunView viewer request")
+            .setMessage(message)
+            .setPositiveButton("Allow") { _, _ ->
+                startService(Intent(this, ScreenShareService::class.java)
+                    .setAction(ScreenShareService.ACTION_APPROVE_VIEWER)
+                    .putExtra(ScreenShareService.EXTRA_VIEWER_ID, viewerId))
+                displayedViewerDialogs.remove(viewerId)
+            }
+            .setNegativeButton("Deny") { _, _ ->
+                startService(Intent(this, ScreenShareService::class.java)
+                    .setAction(ScreenShareService.ACTION_DENY_VIEWER)
+                    .putExtra(ScreenShareService.EXTRA_VIEWER_ID, viewerId))
+                displayedViewerDialogs.remove(viewerId)
+            }
+            .setOnDismissListener { displayedViewerDialogs.remove(viewerId) }
+            .setCancelable(false)
+            .show()
     }
 
     private fun requestScreenPermission() {
