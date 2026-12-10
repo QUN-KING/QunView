@@ -74,6 +74,7 @@ class WebRtcScreenStreamer(
     private var capturer: ScreenCapturerAndroid? = null
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
+    private var recordingController: ScreenRecordingController? = null
     private var microphoneSource: org.webrtc.AudioSource? = null
     private var microphoneTrack: org.webrtc.AudioTrack? = null
     @Volatile private var playbackCaptureRunning = false
@@ -173,6 +174,8 @@ class WebRtcScreenStreamer(
         startInternalPlaybackCapture()
         videoTrack = factory!!.createVideoTrack("QunViewScreenTrack", videoSource)
         videoTrack!!.setEnabled(true)
+        recordingController = ScreenRecordingController(context)
+        videoTrack!!.addSink(recordingController!!)
         if (allowMicrophone && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             try {
                 microphoneSource = factory!!.createAudioSource(MediaConstraints())
@@ -376,6 +379,10 @@ class WebRtcScreenStreamer(
         return connection
     }
 
+    @Synchronized fun startLocalRecording(): Boolean = recordingController?.start() ?: false
+
+    @Synchronized fun stopLocalRecording() { recordingController?.stop() }
+
     @Synchronized fun approveViewer(viewerId: String) {
         if (stopped || viewerId !in pendingViewerIds) return
         pendingViewerIds.remove(viewerId)
@@ -566,6 +573,9 @@ class WebRtcScreenStreamer(
         capturer?.dispose(); capturer = null
         microphoneTrack?.dispose(); microphoneTrack = null
         microphoneSource?.dispose(); microphoneSource = null
+        recordingController?.stop()
+        videoTrack?.removeSink(recordingController)
+        recordingController = null
         videoTrack?.dispose(); videoTrack = null
         videoSource?.dispose(); videoSource = null
         textureHelper?.dispose(); textureHelper = null
