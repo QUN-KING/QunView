@@ -6,8 +6,10 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.ContentUris
 import android.os.Bundle
 import android.provider.Settings
+import android.provider.MediaStore
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -21,6 +23,7 @@ import java.util.concurrent.TimeUnit
 class HistoryActivity : Activity() {
     private lateinit var content: TextView
     private lateinit var permissionButton: Button
+    private lateinit var videoList: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +51,18 @@ class HistoryActivity : Activity() {
             setTextIsSelectable(true)
             setPadding(0, 16, 0, 24)
         }
-        root.addView(ScrollView(this).apply { addView(content) },
+        videoList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val historyContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(content)
+            addView(TextView(this@HistoryActivity).apply {
+                text = "SAVED SCREEN VIDEOS"
+                textSize = 18f
+                setPadding(0, 20, 0, 8)
+            })
+            addView(videoList)
+        }
+        root.addView(ScrollView(this).apply { addView(historyContent) },
             LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         renderHistory()
@@ -57,6 +71,44 @@ class HistoryActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::content.isInitialized) renderHistory()
+    }
+
+
+    private fun renderSavedVideos() {
+        videoList.removeAllViews()
+        val projection = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME)
+        val cursor = contentResolver.query(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            MediaStore.Video.Media.DISPLAY_NAME + " LIKE ?",
+            arrayOf("QunView-%"),
+            MediaStore.Video.Media.DATE_ADDED + " DESC"
+        )
+        var count = 0
+        cursor?.use { rows ->
+            val idColumn = rows.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+            val nameColumn = rows.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+            while (rows.moveToNext()) {
+                val id = rows.getLong(idColumn)
+                val name = rows.getString(nameColumn) ?: "QunView recording"
+                val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+                videoList.addView(Button(this).apply {
+                    text = "Play: " + name
+                    setOnClickListener {
+                        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        try { startActivity(view) } catch (_: Exception) {
+                            content.text = content.text.toString() + "\\nNo video player is available on this phone."
+                        }
+                    }
+                })
+                count++
+            }
+        }
+        if (count == 0) videoList.addView(TextView(this).apply {
+            text = "No QunView screen videos saved on this phone yet."
+            textSize = 14f
+        })
     }
 
     private fun hasUsageAccess(): Boolean {
