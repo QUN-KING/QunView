@@ -37,14 +37,17 @@ class MainActivity : ComponentActivity() {
     ) { granted ->
         val continueStarting = pendingStartAfterNotificationPermission
         pendingStartAfterNotificationPermission = false
-        if (continueStarting) {
-            if (granted) continueStartFlow() else showNotificationPermissionRequired()
-        }
+        getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
+            .putBoolean("notification_permission_asked", true).apply()
+        if (continueStarting) continueStartFlow()
     }
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         allowMicrophoneForSession = granted
         microphoneChoiceMadeForSession = true
+        getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
+            .putBoolean("microphone_choice_saved", true)
+            .putBoolean("microphone_enabled", granted).apply()
         continueStartFlow()
     }
 
@@ -204,12 +207,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginStartFlow() {
-        microphoneChoiceMadeForSession = false
-        allowMicrophoneForSession = false
-        // Viewer approval and the persistent Stop action are notification-based.
-        // Do not start a session on Android 13+ when those controls cannot be shown.
+        val preferences = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
+        allowMicrophoneForSession = preferences.getBoolean("microphone_enabled", false) &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        microphoneChoiceMadeForSession = preferences.getBoolean("microphone_choice_saved", false)
+        // Ask for notification permission at most once. If declined, sharing can
+        // still start; viewer requests may need to be handled while QunView is open.
         if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !preferences.getBoolean("notification_permission_asked", false)) {
             pendingStartAfterNotificationPermission = true
             notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             return
@@ -241,10 +247,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun continueStartFlow() {
-        if (!areRequiredNotificationsEnabled()) {
-            showNotificationPermissionRequired()
-            return
-        }
         if (!microphoneChoiceMadeForSession) {
             showMicrophoneChoice()
             return
@@ -267,6 +269,9 @@ class MainActivity : ComponentActivity() {
                 if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     allowMicrophoneForSession = true
                     microphoneChoiceMadeForSession = true
+                    getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
+                        .putBoolean("microphone_choice_saved", true)
+                        .putBoolean("microphone_enabled", true).apply()
                     continueStartFlow()
                 } else {
                     microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
@@ -275,6 +280,9 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton("Screen only") { _, _ ->
                 allowMicrophoneForSession = false
                 microphoneChoiceMadeForSession = true
+                getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
+                    .putBoolean("microphone_choice_saved", true)
+                    .putBoolean("microphone_enabled", false).apply()
                 continueStartFlow()
             }
             .setCancelable(false)
