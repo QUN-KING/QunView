@@ -33,6 +33,7 @@ class ScreenShareService : Service() {
             ACTION_APPROVE_VIEWER -> {
                 val viewerId = intent.getStringExtra(EXTRA_VIEWER_ID)
                 if (viewerId != null && pendingViewerIds.remove(viewerId)) {
+                    AuditHistory.record(this, "VIEWER_APPROVED", "Viewer " + viewerId.take(8))
                     getSystemService(NotificationManager::class.java).cancel(viewerNotificationId(viewerId))
                     streamer?.approveViewer(viewerId)
                 }
@@ -41,6 +42,7 @@ class ScreenShareService : Service() {
             ACTION_DENY_VIEWER -> {
                 val viewerId = intent.getStringExtra(EXTRA_VIEWER_ID)
                 if (viewerId != null && pendingViewerIds.remove(viewerId)) {
+                    AuditHistory.record(this, "VIEWER_DENIED", "Viewer " + viewerId.take(8))
                     getSystemService(NotificationManager::class.java).cancel(viewerNotificationId(viewerId))
                     streamer?.denyViewer(viewerId)
                 }
