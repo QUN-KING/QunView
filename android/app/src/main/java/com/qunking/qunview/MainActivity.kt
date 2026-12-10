@@ -221,6 +221,7 @@ class MainActivity : ComponentActivity() {
         }
         if (currentlyEnabled) {
             preferences.edit().putBoolean("remote_assistance_enabled", false).apply()
+            AuditHistory.record(this, "REMOTE_ASSISTANCE_SETTING", "Disabled")
             refreshMainButton()
             return
         }
@@ -230,6 +231,7 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Continue") { _, _ ->
                 preferences.edit().putBoolean("remote_assistance_disclosure_v1_accepted", true)
                     .putBoolean("remote_assistance_enabled", true).apply()
+                AuditHistory.record(this, "REMOTE_ASSISTANCE_SETTING", "Enabled by owner")
                 if (isAccessibilityServiceEnabled()) {
                     refreshMainButton()
                 } else {
@@ -351,6 +353,7 @@ class MainActivity : ComponentActivity() {
                     .putBoolean("remote_assistance_disclosure_v1_accepted", true)
                     .putBoolean("remote_assistance_enabled", false)
                     .putBoolean("remote_assistance_choice_saved", true).apply()
+                AuditHistory.record(this, "REMOTE_ASSISTANCE_SETTING", "Screen sharing only")
                 allowRemoteAssistanceForSession = false
                 requestScreenPermission()
             }
