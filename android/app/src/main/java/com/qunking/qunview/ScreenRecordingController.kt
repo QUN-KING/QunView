@@ -37,6 +37,7 @@ class ScreenRecordingController(private val context: Context) : VideoSink {
     private var muxerStarted = false
     private var colorFormat = 0
     private var lastPresentationTimeUs = 0L
+    private var firstFrameTimestampNs = 0L
     @Volatile private var recording = false
 
     fun isRecording(): Boolean = recording
@@ -69,6 +70,7 @@ class ScreenRecordingController(private val context: Context) : VideoSink {
             encoder!!.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             encoder!!.start()
             lastPresentationTimeUs = 0L
+            firstFrameTimestampNs = 0L
             recording = true
             AuditHistory.record(context, "VIDEO_RECORDING_STARTED", "Local MP4 recording started")
             true
@@ -95,7 +97,8 @@ class ScreenRecordingController(private val context: Context) : VideoSink {
                     if (input != null) {
                         input.clear()
                         val size = copyI420(i420, input, colorFormat)
-                        val pts = (frame.timestampNs / 1000L).coerceAtLeast(lastPresentationTimeUs + 1)
+                        if (firstFrameTimestampNs == 0L) firstFrameTimestampNs = frame.timestampNs
+                        val pts = ((frame.timestampNs - firstFrameTimestampNs) / 1000L).coerceAtLeast(lastPresentationTimeUs + 1)
                         lastPresentationTimeUs = pts
                         codec.queueInputBuffer(inputIndex, 0, size, pts, 0)
                     } else {
