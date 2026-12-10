@@ -172,5 +172,6 @@ class HistoryActivity : Activity() {
         lines += "QUNVIEW AUDIT EVENTS"
         lines += AuditHistory.read(this).ifEmpty { listOf("No QunView events recorded yet.") }
         content.text = lines.joinToString("\n")
+        renderSavedVideos()
     }
 }
