@@ -32,6 +32,7 @@ class ScreenShareService : Service() {
             ACTION_START_RECORDING -> {
                 isRecording = streamer?.startLocalRecording() == true
                 sendBroadcast(Intent(ACTION_RECORDING_STATE_CHANGED).setPackage(packageName))
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
                 if (!isRecording) notifyError("This phone could not start MP4 recording. Check available storage and device encoder support.")
                 return START_NOT_STICKY
             }
@@ -39,6 +40,7 @@ class ScreenShareService : Service() {
                 streamer?.stopLocalRecording()
                 isRecording = false
                 sendBroadcast(Intent(ACTION_RECORDING_STATE_CHANGED).setPackage(packageName))
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
                 return START_NOT_STICKY
             }
             ACTION_STOP_SHARING -> { streamer?.stopLocalRecording(); isRecording = false; AuditHistory.record(this, "SHARING_STOPPED", "Owner stopped sharing"); isActive = false; sendBroadcast(Intent(ACTION_SHARING_STOPPED).setPackage(packageName)); clearAllViewerRequests(); clearSavedViewerLink(); streamer?.stop(); streamer = null; stopSelf(); return START_NOT_STICKY }
@@ -226,12 +228,17 @@ class ScreenShareService : Service() {
         val stopIntent = Intent(this, ScreenShareService::class.java).setAction(ACTION_STOP_SHARING)
         val stopPendingIntent = PendingIntent.getService(this, 42, stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return builder.setContentTitle("QunView screen sharing")
-            .setContentText("Your screen is being shared. Tap Stop to end it immediately.")
+        builder.setContentTitle("QunView screen sharing")
+            .setContentText(if (isRecording) "Screen video is also being saved on this phone." else "Your screen is being shared. Tap Stop to end it immediately.")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause, "Stop sharing", stopPendingIntent)
-            .build()
+        if (isRecording) {
+            val recordStopIntent = Intent(this, ScreenShareService::class.java).setAction(ACTION_STOP_RECORDING)
+            val recordStopPending = PendingIntent.getService(this, 43, recordStopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            builder.addAction(android.R.drawable.ic_media_pause, "Stop recording", recordStopPending)
+        }
+        return builder.addAction(android.R.drawable.ic_media_pause, "Stop sharing", stopPendingIntent).build()
     }
 
     companion object {
