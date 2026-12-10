@@ -344,19 +344,23 @@ class WebRtcScreenStreamer(
                         val command = JSONObject(String(bytes, Charsets.UTF_8))
                         when (command.optString("action")) {
                             "request-control" -> {
+                                AuditHistory.record(context, "REMOTE_CONTROL_REQUESTED", "Viewer " + viewerId.take(8))
                                 val accessibilityService = QunViewAccessibilityService.instance
                                 if (RemoteAssistancePolicy.canRequestControl(allowRemoteAssistance, connection.approved, accessibilityService != null)) {
                                     connection.remoteControlRequestPending = false
                                     connection.approvedAccessibilityService = accessibilityService
                                     connection.remoteControlApproved = true
                                     accessibilityService?.authorizeRemoteCommandsForViewer(viewerId)
+                                    AuditHistory.record(context, "REMOTE_CONTROL_APPROVED", "Viewer " + viewerId.take(8))
                                     sendControlReply(connection, "control-approved")
                                 } else {
+                                    AuditHistory.record(context, "REMOTE_CONTROL_DENIED", "Viewer " + viewerId.take(8))
                                     revokeRemoteControlApproval(connection, viewerId)
                                     sendControlReply(connection, "control-denied")
                                 }
                             }
                             "release-control" -> {
+                                AuditHistory.record(context, "REMOTE_CONTROL_RELEASED", "Viewer " + viewerId.take(8))
                                 revokeRemoteControlApproval(connection, viewerId)
                                 QunViewAccessibilityService.instance?.revokeRemoteCommandsForViewer(viewerId)
                             }
