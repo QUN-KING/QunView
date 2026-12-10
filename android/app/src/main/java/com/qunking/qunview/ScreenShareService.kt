@@ -29,7 +29,19 @@ class ScreenShareService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP_SHARING -> { AuditHistory.record(this, "SHARING_STOPPED", "Owner stopped sharing"); isActive = false; sendBroadcast(Intent(ACTION_SHARING_STOPPED).setPackage(packageName)); clearAllViewerRequests(); clearSavedViewerLink(); streamer?.stop(); streamer = null; stopSelf(); return START_NOT_STICKY }
+            ACTION_START_RECORDING -> {
+                isRecording = streamer?.startLocalRecording() == true
+                sendBroadcast(Intent(ACTION_RECORDING_STATE_CHANGED).setPackage(packageName))
+                if (!isRecording) notifyError("This phone could not start MP4 recording. Check available storage and device encoder support.")
+                return START_NOT_STICKY
+            }
+            ACTION_STOP_RECORDING -> {
+                streamer?.stopLocalRecording()
+                isRecording = false
+                sendBroadcast(Intent(ACTION_RECORDING_STATE_CHANGED).setPackage(packageName))
+                return START_NOT_STICKY
+            }
+            ACTION_STOP_SHARING -> { streamer?.stopLocalRecording(); isRecording = false; AuditHistory.record(this, "SHARING_STOPPED", "Owner stopped sharing"); isActive = false; sendBroadcast(Intent(ACTION_SHARING_STOPPED).setPackage(packageName)); clearAllViewerRequests(); clearSavedViewerLink(); streamer?.stop(); streamer = null; stopSelf(); return START_NOT_STICKY }
             ACTION_APPROVE_VIEWER -> {
                 val viewerId = intent.getStringExtra(EXTRA_VIEWER_ID)
                 if (viewerId != null && pendingViewerIds.remove(viewerId)) {
@@ -178,6 +190,8 @@ class ScreenShareService : Service() {
     override fun onDestroy() {
         if (activeInstance === this) activeInstance = null
         val wasActive = isActive
+        streamer?.stopLocalRecording()
+        isRecording = false
         isActive = false
         if (wasActive) sendBroadcast(Intent(ACTION_SHARING_STOPPED).setPackage(packageName))
         clearAllViewerRequests()
@@ -230,7 +244,13 @@ class ScreenShareService : Service() {
         @Volatile var isActive = false
             private set
 
+        @Volatile var isRecording = false
+            private set
+
         const val ACTION_STOP_SHARING = "com.qunking.qunview.STOP_SHARING"
+        const val ACTION_START_RECORDING = "com.qunking.qunview.START_RECORDING"
+        const val ACTION_STOP_RECORDING = "com.qunking.qunview.STOP_RECORDING"
+        const val ACTION_RECORDING_STATE_CHANGED = "com.qunking.qunview.RECORDING_STATE_CHANGED"
         const val ACTION_SHARING_STARTED = "com.qunking.qunview.SHARING_STARTED"
         const val ACTION_SHARING_STOPPED = "com.qunking.qunview.SHARING_STOPPED"
         const val ACTION_APPROVE_VIEWER = "com.qunking.qunview.APPROVE_VIEWER"
