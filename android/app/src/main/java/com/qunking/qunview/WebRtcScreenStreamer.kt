@@ -574,7 +574,7 @@ class WebRtcScreenStreamer(
         microphoneTrack?.dispose(); microphoneTrack = null
         microphoneSource?.dispose(); microphoneSource = null
         recordingController?.stop()
-        videoTrack?.removeSink(recordingController)
+        recordingController?.let { videoTrack?.removeSink(it) }
         recordingController = null
         videoTrack?.dispose(); videoTrack = null
         videoSource?.dispose(); videoSource = null
