@@ -29,7 +29,7 @@ class ScreenShareService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP_SHARING -> { isActive = false; sendBroadcast(Intent(ACTION_SHARING_STOPPED).setPackage(packageName)); clearAllViewerRequests(); clearSavedViewerLink(); streamer?.stop(); streamer = null; stopSelf(); return START_NOT_STICKY }
+            ACTION_STOP_SHARING -> { AuditHistory.record(this, "SHARING_STOPPED", "Owner stopped sharing"); isActive = false; sendBroadcast(Intent(ACTION_SHARING_STOPPED).setPackage(packageName)); clearAllViewerRequests(); clearSavedViewerLink(); streamer?.stop(); streamer = null; stopSelf(); return START_NOT_STICKY }
             ACTION_APPROVE_VIEWER -> {
                 val viewerId = intent.getStringExtra(EXTRA_VIEWER_ID)
                 if (viewerId != null && pendingViewerIds.remove(viewerId)) {
@@ -66,6 +66,7 @@ class ScreenShareService : Service() {
         }
         createNotificationChannels()
         isActive = true
+        AuditHistory.record(this, "SHARING_STARTED", "Screen sharing session started")
         sendBroadcast(Intent(ACTION_SHARING_STARTED).setPackage(packageName))
         val microphoneAllowed = intent?.getBooleanExtra(EXTRA_ALLOW_MICROPHONE, false) == true &&
             checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -109,6 +110,7 @@ class ScreenShareService : Service() {
 
     private fun showViewerRequestNotification(viewerId: String) {
         if (!pendingViewerIds.add(viewerId)) return
+        AuditHistory.record(this, "VIEWER_REQUESTED", "Viewer " + viewerId.take(8))
         getSystemService(NotificationManager::class.java)
             .notify(viewerNotificationId(viewerId), buildViewerRequestNotification(viewerId))
     }
