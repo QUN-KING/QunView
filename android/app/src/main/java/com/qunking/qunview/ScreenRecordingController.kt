@@ -130,8 +130,7 @@ class ScreenRecordingController(private val context: Context) : VideoSink {
         } catch (error: Exception) {
             Log.w(TAG, "Recording finalization had a problem", error)
         } finally {
-            val saved = muxerStarted
-            cleanup(deleteIncomplete = !saved)
+            val saved = cleanup(deleteIncomplete = false)
             AuditHistory.record(context, if (saved) "VIDEO_RECORDING_SAVED" else "VIDEO_RECORDING_INCOMPLETE",
                 if (saved) "MP4 saved in Movies/QunView" else "No playable MP4 was finalized")
         }
@@ -208,11 +207,15 @@ class ScreenRecordingController(private val context: Context) : VideoSink {
         }
     }
 
-    private fun cleanup(deleteIncomplete: Boolean) {
+    private fun cleanup(deleteIncomplete: Boolean): Boolean {
         try { encoder?.stop() } catch (_: Exception) {}
         try { encoder?.release() } catch (_: Exception) {}
         encoder = null
-        try { if (muxerStarted) muxer?.stop() } catch (_: Exception) {}
+        var finalized = muxerStarted
+        try { if (muxerStarted) muxer?.stop() } catch (error: Exception) {
+            finalized = false
+            Log.w(TAG, "MP4 muxer could not finalize the recording", error)
+        }
         try { muxer?.release() } catch (_: Exception) {}
         muxer = null
         muxerStarted = false
@@ -221,15 +224,16 @@ class ScreenRecordingController(private val context: Context) : VideoSink {
         val uri = outputUri
         outputUri = null
         if (uri != null) {
-            if (deleteIncomplete) {
+            if (deleteIncomplete || !finalized) {
                 try { context.contentResolver.delete(uri, null, null) } catch (_: Exception) {}
             } else if (Build.VERSION.SDK_INT >= 29) {
                 try {
                     context.contentResolver.update(uri, ContentValues().apply {
                         put(MediaStore.Video.Media.IS_PENDING, 0)
                     }, null, null)
-                } catch (_: Exception) {}
+                } catch (_: Exception) { finalized = false }
             }
         }
+        return finalized && !deleteIncomplete
     }
 }
