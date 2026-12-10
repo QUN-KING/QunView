@@ -385,7 +385,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showViewerApprovalDialog(viewerId: String) {
         if (!displayedViewerDialogs.add(viewerId)) return
-        val remoteEnabled = getSharedPreferences("qunking_preferences", MODE_PRIVATE)
+        val remoteEnabled = getSharedPreferences("qunview_preferences", MODE_PRIVATE)
             .getBoolean("remote_assistance_enabled", false) && isAccessibilityServiceEnabled()
         val message = if (remoteEnabled) {
             "Viewer ${viewerId.take(8)} requests access to your screen. If you allow, they may also request Back, Home, Tap and Swipe control. Only allow someone you trust."
