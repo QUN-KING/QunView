@@ -113,8 +113,9 @@ class ScreenRecordingController(private val context: Context) : VideoSink {
         }
     }
 
-    fun stop() = synchronized(lock) {
-        if (!recording && encoder == null) return
+    fun stop() {
+        synchronized(lock) {
+        if (!recording && encoder == null) return@synchronized
         recording = false
         try {
             encoder?.let { codec ->
@@ -133,6 +134,7 @@ class ScreenRecordingController(private val context: Context) : VideoSink {
             cleanup(deleteIncomplete = !saved)
             AuditHistory.record(context, if (saved) "VIDEO_RECORDING_SAVED" else "VIDEO_RECORDING_INCOMPLETE",
                 if (saved) "MP4 saved in Movies/QunView" else "No playable MP4 was finalized")
+        }
         }
     }
 
