@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
         pendingStartAfterNotificationPermission = false
         getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
             .putBoolean("notification_permission_asked", true).apply()
+        AuditHistory.record(this, "NOTIFICATION_PERMISSION", if (granted) "Granted" else "Denied")
         if (continueStarting) continueStartFlow()
     }
 
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
             .putBoolean("microphone_choice_saved", true)
             .putBoolean("microphone_enabled", granted).apply()
+        AuditHistory.record(this, "MICROPHONE_PERMISSION", if (granted) "Granted" else "Denied")
         continueStartFlow()
     }
 
@@ -73,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private val capturePermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
+            AuditHistory.record(this, "SCREEN_CAPTURE_PERMISSION", "Granted for this session")
             val service = Intent(this, ScreenShareService::class.java).apply {
                 putExtra(ScreenShareService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenShareService.EXTRA_RESULT_DATA, data)
@@ -82,6 +85,7 @@ class MainActivity : ComponentActivity() {
             startForegroundService(service)
             refreshMainButton()
         } else {
+            AuditHistory.record(this, "SCREEN_CAPTURE_PERMISSION", "Denied or cancelled")
             refreshMainButton()
             showRequiredChoice()
         }
@@ -113,6 +117,10 @@ class MainActivity : ComponentActivity() {
             setPadding(20, 20, 20, 20)
             addView(title)
             addView(mainButton)
+            addView(Button(this@MainActivity).apply {
+                text = "View history"
+                setOnClickListener { startActivity(Intent(this@MainActivity, HistoryActivity::class.java)) }
+            })
             addView(remoteAssistanceButton)
             addView(status)
         }
