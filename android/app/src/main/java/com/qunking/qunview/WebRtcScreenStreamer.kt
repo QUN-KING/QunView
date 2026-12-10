@@ -328,6 +328,7 @@ class WebRtcScreenStreamer(
                             connection.approvedAccessibilityService = accessibilityService
                             connection.remoteControlApproved = true
                             accessibilityService?.authorizeRemoteCommandsForViewer(viewerId)
+                            AuditHistory.record(context, "REMOTE_CONTROL_APPROVED", "Viewer " + viewerId.take(8))
                             sendControlReply(connection, "control-approved")
                         }
                     }
