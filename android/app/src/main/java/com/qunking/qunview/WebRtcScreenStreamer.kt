@@ -358,6 +358,7 @@ class WebRtcScreenStreamer(
                                 QunViewAccessibilityService.instance?.revokeRemoteCommandsForViewer(viewerId)
                             }
                             "back", "home", "tap", "swipe" -> {
+                                AuditHistory.record(context, "REMOTE_ACTION", command.optString("action") + " by viewer " + viewerId.take(8))
                                 val accessibilityService = QunViewAccessibilityService.instance
                                 if (RemoteAssistancePolicy.canExecuteControl(allowRemoteAssistance, connection.approved,
                                         connection.remoteControlApproved, accessibilityService != null) &&
@@ -478,6 +479,7 @@ class WebRtcScreenStreamer(
                     onViewerLeft(viewerId)
                 }
                 "viewer-left" -> {
+                    AuditHistory.record(context, "VIEWER_LEFT", "Viewer " + viewerId.take(8))
                     pendingViewerIds.remove(viewerId)
                     closeViewer(viewerId)
                     onViewerLeft(viewerId)
