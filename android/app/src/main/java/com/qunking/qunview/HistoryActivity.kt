@@ -78,27 +78,41 @@ class HistoryActivity : Activity() {
         if (allowed) {
             val manager = getSystemService(USAGE_STATS_SERVICE) as UsageStatsManager
             val end = System.currentTimeMillis()
-            val start = end - TimeUnit.DAYS.toMillis(7)
+            val auditPrefs = getSharedPreferences("qunview_audit", MODE_PRIVATE)
+            val lastScan = auditPrefs.getLong("usage_last_scan", 0L)
+            val start = maxOf(end - TimeUnit.DAYS.toMillis(7), lastScan)
             val events = manager.queryEvents(start, end)
             val event = UsageEvents.Event()
             val formatter = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+            var added = 0
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
-                val foreground = if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val resumed = if (android.os.Build.VERSION.SDK_INT >= 29) {
                     event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
                 } else {
                     @Suppress("DEPRECATION")
                     event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
                 }
-                if (foreground && event.packageName != null) {
+                val paused = if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    event.eventType == UsageEvents.Event.ACTIVITY_PAUSED
+                } else {
+                    @Suppress("DEPRECATION")
+                    event.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND
+                }
+                if ((resumed || paused) && event.packageName != null && event.timeStamp > lastScan) {
                     val label = try {
                         val info = packageManager.getApplicationInfo(event.packageName, 0)
                         packageManager.getApplicationLabel(info).toString()
                     } catch (_: Exception) { event.packageName }
-                    lines += formatter.format(Date(event.timeStamp)) + "  •  Opened: " + label
+                    val action = if (resumed) "Opened" else "Closed / left foreground"
+                    lines += formatter.format(Date(event.timeStamp)) + "  •  " + action + ": " + label
+                    AuditHistory.recordAt(this, if (resumed) "APP_OPENED" else "APP_LEFT_FOREGROUND", label, event.timeStamp)
+                    added++
                 }
             }
+            auditPrefs.edit().putLong("usage_last_scan", end).apply()
             if (lines.size == 1) lines += "No app activity events were returned by Android."
+            else lines += "New events saved to the local QunView audit history: " + added
         } else {
             lines += "Usage Access is not enabled. Tap the button above, select QunView, and allow Usage Access. This is an Android Settings permission, not a repeated pop-up."
         }
