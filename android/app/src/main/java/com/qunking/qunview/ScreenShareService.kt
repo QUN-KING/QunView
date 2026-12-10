@@ -109,6 +109,7 @@ class ScreenShareService : Service() {
             },
             onError = { message ->
                 Log.w(TAG, "Temporary connection issue: " + message)
+                AuditHistory.record(this, "CONNECTION_ERROR", message)
             },
             onViewerRequest = { viewerId -> showViewerRequestNotification(viewerId) },
             onViewerLeft = { viewerId -> clearViewerRequest(viewerId) },
@@ -188,6 +189,7 @@ class ScreenShareService : Service() {
     }
 
     private fun notifyError(message: String) {
+        AuditHistory.record(this, "SHARING_ERROR", message)
         sendBroadcast(Intent(ACTION_ERROR).setPackage(packageName).putExtra(EXTRA_ERROR, message))
     }
 
