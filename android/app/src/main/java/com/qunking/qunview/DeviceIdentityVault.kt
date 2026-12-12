@@ -5,11 +5,11 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import java.security.SecureRandom
 
 /**
  * Keeps long-lived owner/viewer authentication tokens encrypted with a non-exportable
@@ -30,16 +30,21 @@ internal object DeviceIdentityVault {
         require(byteCount in 16..64)
 
         val secure = context.getSharedPreferences(SECURE_PREFS, Context.MODE_PRIVATE)
+        val legacy = context.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
         val stored = secure.getString(name, null)
         if (stored != null) {
             val token = decrypt(getKey(), stored)
             require(token.matches(Regex("^[a-f0-9]{${byteCount * 2}}$"))) {
                 "Stored QunView device identity is invalid"
             }
+            // Also finish cleanup if a previous migration saved ciphertext but failed
+            // while removing the legacy plaintext preference.
+            check(legacy.edit().remove(name).commit()) {
+                "Unable to remove legacy QunView device identity"
+            }
             return token
         }
 
-        val legacy = context.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
         val oldToken = legacy.getString(name, null)
         val token = if (oldToken != null && oldToken.matches(Regex("^[a-f0-9]{${byteCount * 2}}$"))) {
             oldToken
