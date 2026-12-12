@@ -334,7 +334,7 @@ class MainActivity : ComponentActivity() {
     private fun showRemoteAssistanceDisclosure() {
         AlertDialog.Builder(this)
             .setTitle("Remote Assistance — your control")
-            .setMessage("If you enable Remote Assistance and allow a viewer request, that viewer can see your shared screen and use Back, Home, Tap and Swipe on your device. Only allow people you trust. You can deny each viewer request or stop sharing at any time. Android Accessibility access is required for these controls. QunView does not read screen text or save screen recordings. You can choose screen sharing without remote controls.")
+            .setMessage("If you enable Remote Assistance and allow a viewer request, that viewer can see your shared screen and use Back, Home, Tap and Swipe on your device. Only allow people you trust. You can deny each viewer request or stop sharing at any time. Android Accessibility access is required for these controls. QunView does not read screen text. Screen recording is off by default; the owner can separately start or stop a local MP4 recording, shown in the phone's foreground notification. You can choose screen sharing without remote controls.")
             .setPositiveButton("Enable Remote Assistance") { _, _ ->
                 getSharedPreferences("qunview_preferences", MODE_PRIVATE).edit()
                     .putBoolean("remote_assistance_disclosure_v1_accepted", true)
