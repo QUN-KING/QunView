@@ -33,7 +33,6 @@ import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import java.nio.ByteBuffer
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
@@ -559,16 +558,8 @@ class WebRtcScreenStreamer(
             .put("ownerSecret", ownerSecret)
             .put("viewerToken", persistentViewerToken)
 
-    private fun getOrCreateIdentityToken(key: String, byteCount: Int): String {
-        val preferences = context.getSharedPreferences("qunview_identity", Context.MODE_PRIVATE)
-        val existing = preferences.getString(key, null)
-        if (existing != null && existing.matches(Regex("^[a-f0-9]{${byteCount * 2}}$"))) return existing
-        val bytes = ByteArray(byteCount)
-        SecureRandom().nextBytes(bytes)
-        val token = bytes.joinToString("") { "%02x".format(it) }
-        check(preferences.edit().putString(key, token).commit()) { "Unable to save QunView device identity" }
-        return token
-    }
+    private fun getOrCreateIdentityToken(key: String, byteCount: Int): String =
+        DeviceIdentityVault.getOrCreate(context, key, byteCount)
 
     private fun sendSignal(message: JSONObject) { if (!stopped) socket?.send(message.toString()) }
 
