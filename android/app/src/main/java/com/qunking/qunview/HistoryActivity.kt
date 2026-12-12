@@ -92,7 +92,11 @@ class HistoryActivity : Activity() {
                 val id = rows.getLong(idColumn)
                 val name = rows.getString(nameColumn) ?: "QunView recording"
                 val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
-                videoList.addView(Button(this).apply {
+                val videoRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                videoRow.addView(Button(this).apply {
                     text = "Play: " + name
                     setOnClickListener {
                         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
@@ -101,7 +105,22 @@ class HistoryActivity : Activity() {
                             content.text = content.text.toString() + "\\nNo video player is available on this phone."
                         }
                     }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                videoRow.addView(Button(this).apply {
+                    text = "Delete"
+                    setOnClickListener {
+                        android.app.AlertDialog.Builder(this@HistoryActivity)
+                            .setTitle("Delete this recording?")
+                            .setMessage("This permanently deletes the selected QunView video from this phone.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Delete") { _, _ ->
+                                val deleted = try { contentResolver.delete(uri, null, null) > 0 } catch (_: Exception) { false }
+                                if (deleted) renderSavedVideos()
+                                else content.text = content.text.toString() + "\\nCould not delete " + name
+                            }.show()
+                    }
                 })
+                videoList.addView(videoRow)
                 count++
             }
         }
