@@ -32,6 +32,7 @@ import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -85,7 +86,14 @@ class WebRtcScreenStreamer(
     private var sessionId: String? = null
     private var resumeToken: String? = null
     private var viewerToken: String? = null
-    private val ownerId = getOrCreateIdentityToken("owner_id", 16)
+    // The owner proof authenticates persistent session creation over WSS.
+    // It stays in private app storage and is never placed in the viewer invite URL.
+    // The public owner ID is a truncated SHA-256 digest of that private proof.
+    private val ownerSecret = getOrCreateIdentityToken("owner_secret", 32)
+    private val ownerId = MessageDigest.getInstance("SHA-256")
+        .digest(ownerSecret.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+        .take(16)
+        .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
     private val persistentViewerToken = getOrCreateIdentityToken("viewer_token", 32)
     private var retryDelay = 2L
     private var retryPending = false
@@ -548,6 +556,7 @@ class WebRtcScreenStreamer(
     private fun createSessionMessage(): JSONObject =
         JSONObject().put("type", "create-session")
             .put("ownerId", ownerId)
+            .put("ownerSecret", ownerSecret)
             .put("viewerToken", persistentViewerToken)
 
     private fun getOrCreateIdentityToken(key: String, byteCount: Int): String {
