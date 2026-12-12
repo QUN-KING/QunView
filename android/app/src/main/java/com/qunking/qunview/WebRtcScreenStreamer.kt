@@ -32,7 +32,7 @@ import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import java.nio.ByteBuffer
-import java.security.SecureRandom
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
@@ -74,6 +74,7 @@ class WebRtcScreenStreamer(
     private var capturer: ScreenCapturerAndroid? = null
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
+    private var recordingController: ScreenRecordingController? = null
     private var microphoneSource: org.webrtc.AudioSource? = null
     private var microphoneTrack: org.webrtc.AudioTrack? = null
     @Volatile private var playbackCaptureRunning = false
@@ -84,7 +85,14 @@ class WebRtcScreenStreamer(
     private var sessionId: String? = null
     private var resumeToken: String? = null
     private var viewerToken: String? = null
-    private val ownerId = getOrCreateIdentityToken("owner_id", 16)
+    // The owner proof authenticates persistent session creation over WSS.
+    // It stays in private app storage and is never placed in the viewer invite URL.
+    // The public owner ID is a truncated SHA-256 digest of that private proof.
+    private val ownerSecret = getOrCreateIdentityToken("owner_secret", 32)
+    private val ownerId = MessageDigest.getInstance("SHA-256")
+        .digest(ownerSecret.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+        .take(16)
+        .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
     private val persistentViewerToken = getOrCreateIdentityToken("viewer_token", 32)
     private var retryDelay = 2L
     private var retryPending = false
@@ -173,6 +181,8 @@ class WebRtcScreenStreamer(
         startInternalPlaybackCapture()
         videoTrack = factory!!.createVideoTrack("QunViewScreenTrack", videoSource)
         videoTrack!!.setEnabled(true)
+        recordingController = ScreenRecordingController(context)
+        videoTrack!!.addSink(recordingController!!)
         if (allowMicrophone && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             try {
                 microphoneSource = factory!!.createAudioSource(MediaConstraints())
@@ -325,6 +335,7 @@ class WebRtcScreenStreamer(
                             connection.approvedAccessibilityService = accessibilityService
                             connection.remoteControlApproved = true
                             accessibilityService?.authorizeRemoteCommandsForViewer(viewerId)
+                            AuditHistory.record(context, "REMOTE_CONTROL_APPROVED", "Viewer " + viewerId.take(8))
                             sendControlReply(connection, "control-approved")
                         }
                     }
@@ -341,23 +352,28 @@ class WebRtcScreenStreamer(
                         val command = JSONObject(String(bytes, Charsets.UTF_8))
                         when (command.optString("action")) {
                             "request-control" -> {
+                                AuditHistory.record(context, "REMOTE_CONTROL_REQUESTED", "Viewer " + viewerId.take(8))
                                 val accessibilityService = QunViewAccessibilityService.instance
                                 if (RemoteAssistancePolicy.canRequestControl(allowRemoteAssistance, connection.approved, accessibilityService != null)) {
                                     connection.remoteControlRequestPending = false
                                     connection.approvedAccessibilityService = accessibilityService
                                     connection.remoteControlApproved = true
                                     accessibilityService?.authorizeRemoteCommandsForViewer(viewerId)
+                                    AuditHistory.record(context, "REMOTE_CONTROL_APPROVED", "Viewer " + viewerId.take(8))
                                     sendControlReply(connection, "control-approved")
                                 } else {
+                                    AuditHistory.record(context, "REMOTE_CONTROL_DENIED", "Viewer " + viewerId.take(8))
                                     revokeRemoteControlApproval(connection, viewerId)
                                     sendControlReply(connection, "control-denied")
                                 }
                             }
                             "release-control" -> {
+                                AuditHistory.record(context, "REMOTE_CONTROL_RELEASED", "Viewer " + viewerId.take(8))
                                 revokeRemoteControlApproval(connection, viewerId)
                                 QunViewAccessibilityService.instance?.revokeRemoteCommandsForViewer(viewerId)
                             }
                             "back", "home", "tap", "swipe" -> {
+                                AuditHistory.record(context, "REMOTE_ACTION", command.optString("action") + " by viewer " + viewerId.take(8))
                                 val accessibilityService = QunViewAccessibilityService.instance
                                 if (RemoteAssistancePolicy.canExecuteControl(allowRemoteAssistance, connection.approved,
                                         connection.remoteControlApproved, accessibilityService != null) &&
@@ -374,6 +390,10 @@ class WebRtcScreenStreamer(
         })
         return connection
     }
+
+    @Synchronized fun startLocalRecording(): Boolean = recordingController?.start() ?: false
+
+    @Synchronized fun stopLocalRecording() { recordingController?.stop() }
 
     @Synchronized fun approveViewer(viewerId: String) {
         if (stopped || viewerId !in pendingViewerIds) return
@@ -478,6 +498,7 @@ class WebRtcScreenStreamer(
                     onViewerLeft(viewerId)
                 }
                 "viewer-left" -> {
+                    AuditHistory.record(context, "VIEWER_LEFT", "Viewer " + viewerId.take(8))
                     pendingViewerIds.remove(viewerId)
                     closeViewer(viewerId)
                     onViewerLeft(viewerId)
@@ -534,18 +555,11 @@ class WebRtcScreenStreamer(
     private fun createSessionMessage(): JSONObject =
         JSONObject().put("type", "create-session")
             .put("ownerId", ownerId)
+            .put("ownerSecret", ownerSecret)
             .put("viewerToken", persistentViewerToken)
 
-    private fun getOrCreateIdentityToken(key: String, byteCount: Int): String {
-        val preferences = context.getSharedPreferences("qunview_identity", Context.MODE_PRIVATE)
-        val existing = preferences.getString(key, null)
-        if (existing != null && existing.matches(Regex("^[a-f0-9]{${byteCount * 2}}$"))) return existing
-        val bytes = ByteArray(byteCount)
-        SecureRandom().nextBytes(bytes)
-        val token = bytes.joinToString("") { "%02x".format(it) }
-        check(preferences.edit().putString(key, token).commit()) { "Unable to save QunView device identity" }
-        return token
-    }
+    private fun getOrCreateIdentityToken(key: String, byteCount: Int): String =
+        DeviceIdentityVault.getOrCreate(context, key, byteCount)
 
     private fun sendSignal(message: JSONObject) { if (!stopped) socket?.send(message.toString()) }
 
@@ -564,6 +578,9 @@ class WebRtcScreenStreamer(
         capturer?.dispose(); capturer = null
         microphoneTrack?.dispose(); microphoneTrack = null
         microphoneSource?.dispose(); microphoneSource = null
+        recordingController?.stop()
+        recordingController?.let { videoTrack?.removeSink(it) }
+        recordingController = null
         videoTrack?.dispose(); videoTrack = null
         videoSource?.dispose(); videoSource = null
         textureHelper?.dispose(); textureHelper = null

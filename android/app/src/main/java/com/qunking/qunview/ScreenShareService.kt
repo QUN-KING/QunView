@@ -29,10 +29,25 @@ class ScreenShareService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP_SHARING -> { isActive = false; sendBroadcast(Intent(ACTION_SHARING_STOPPED).setPackage(packageName)); clearAllViewerRequests(); clearSavedViewerLink(); streamer?.stop(); streamer = null; stopSelf(); return START_NOT_STICKY }
+            ACTION_START_RECORDING -> {
+                isRecording = streamer?.startLocalRecording() == true
+                sendBroadcast(Intent(ACTION_RECORDING_STATE_CHANGED).setPackage(packageName))
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+                if (!isRecording) notifyError("This phone could not start MP4 recording. Check available storage and device encoder support.")
+                return START_NOT_STICKY
+            }
+            ACTION_STOP_RECORDING -> {
+                streamer?.stopLocalRecording()
+                isRecording = false
+                sendBroadcast(Intent(ACTION_RECORDING_STATE_CHANGED).setPackage(packageName))
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+                return START_NOT_STICKY
+            }
+            ACTION_STOP_SHARING -> { streamer?.stopLocalRecording(); isRecording = false; AuditHistory.record(this, "SHARING_STOPPED", "Owner stopped sharing"); isActive = false; sendBroadcast(Intent(ACTION_SHARING_STOPPED).setPackage(packageName)); clearAllViewerRequests(); clearSavedViewerLink(); streamer?.stop(); streamer = null; stopSelf(); return START_NOT_STICKY }
             ACTION_APPROVE_VIEWER -> {
                 val viewerId = intent.getStringExtra(EXTRA_VIEWER_ID)
                 if (viewerId != null && pendingViewerIds.remove(viewerId)) {
+                    AuditHistory.record(this, "VIEWER_APPROVED", "Viewer " + viewerId.take(8))
                     getSystemService(NotificationManager::class.java).cancel(viewerNotificationId(viewerId))
                     streamer?.approveViewer(viewerId)
                 }
@@ -41,6 +56,7 @@ class ScreenShareService : Service() {
             ACTION_DENY_VIEWER -> {
                 val viewerId = intent.getStringExtra(EXTRA_VIEWER_ID)
                 if (viewerId != null && pendingViewerIds.remove(viewerId)) {
+                    AuditHistory.record(this, "VIEWER_DENIED", "Viewer " + viewerId.take(8))
                     getSystemService(NotificationManager::class.java).cancel(viewerNotificationId(viewerId))
                     streamer?.denyViewer(viewerId)
                 }
@@ -66,6 +82,7 @@ class ScreenShareService : Service() {
         }
         createNotificationChannels()
         isActive = true
+        AuditHistory.record(this, "SHARING_STARTED", "Screen sharing session started")
         sendBroadcast(Intent(ACTION_SHARING_STARTED).setPackage(packageName))
         val microphoneAllowed = intent?.getBooleanExtra(EXTRA_ALLOW_MICROPHONE, false) == true &&
             checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -92,6 +109,7 @@ class ScreenShareService : Service() {
             },
             onError = { message ->
                 Log.w(TAG, "Temporary connection issue: " + message)
+                AuditHistory.record(this, "CONNECTION_ERROR", message)
             },
             onViewerRequest = { viewerId -> showViewerRequestNotification(viewerId) },
             onViewerLeft = { viewerId -> clearViewerRequest(viewerId) },
@@ -109,6 +127,9 @@ class ScreenShareService : Service() {
 
     private fun showViewerRequestNotification(viewerId: String) {
         if (!pendingViewerIds.add(viewerId)) return
+        AuditHistory.record(this, "VIEWER_REQUESTED", "Viewer " + viewerId.take(8))
+        sendBroadcast(Intent(ACTION_VIEWER_REQUEST_PENDING).setPackage(packageName)
+            .putExtra(EXTRA_VIEWER_ID, viewerId))
         getSystemService(NotificationManager::class.java)
             .notify(viewerNotificationId(viewerId), buildViewerRequestNotification(viewerId))
     }
@@ -168,12 +189,15 @@ class ScreenShareService : Service() {
     }
 
     private fun notifyError(message: String) {
+        AuditHistory.record(this, "SHARING_ERROR", message)
         sendBroadcast(Intent(ACTION_ERROR).setPackage(packageName).putExtra(EXTRA_ERROR, message))
     }
 
     override fun onDestroy() {
         if (activeInstance === this) activeInstance = null
         val wasActive = isActive
+        streamer?.stopLocalRecording()
+        isRecording = false
         isActive = false
         if (wasActive) sendBroadcast(Intent(ACTION_SHARING_STOPPED).setPackage(packageName))
         clearAllViewerRequests()
@@ -208,12 +232,17 @@ class ScreenShareService : Service() {
         val stopIntent = Intent(this, ScreenShareService::class.java).setAction(ACTION_STOP_SHARING)
         val stopPendingIntent = PendingIntent.getService(this, 42, stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return builder.setContentTitle("QunView screen sharing")
-            .setContentText("Your screen is being shared. Tap Stop to end it immediately.")
+        builder.setContentTitle("QunView screen sharing")
+            .setContentText(if (isRecording) "Screen video is also being saved on this phone." else "Your screen is being shared. Tap Stop to end it immediately.")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause, "Stop sharing", stopPendingIntent)
-            .build()
+        if (isRecording) {
+            val recordStopIntent = Intent(this, ScreenShareService::class.java).setAction(ACTION_STOP_RECORDING)
+            val recordStopPending = PendingIntent.getService(this, 43, recordStopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            builder.addAction(android.R.drawable.ic_media_pause, "Stop recording", recordStopPending)
+        }
+        return builder.addAction(android.R.drawable.ic_media_pause, "Stop sharing", stopPendingIntent).build()
     }
 
     companion object {
@@ -223,10 +252,19 @@ class ScreenShareService : Service() {
             activeInstance?.revokeRemoteControlForAccessibilityChange()
         }
 
+        fun pendingViewerRequests(): List<String> = activeInstance?.pendingViewerIds?.toList() ?: emptyList()
+
         @Volatile var isActive = false
             private set
 
+        @Volatile var isRecording = false
+            private set
+
         const val ACTION_STOP_SHARING = "com.qunking.qunview.STOP_SHARING"
+        const val ACTION_START_RECORDING = "com.qunking.qunview.START_RECORDING"
+        const val ACTION_STOP_RECORDING = "com.qunking.qunview.STOP_RECORDING"
+        const val ACTION_RECORDING_STATE_CHANGED = "com.qunking.qunview.RECORDING_STATE_CHANGED"
+        const val ACTION_VIEWER_REQUEST_PENDING = "com.qunking.qunview.VIEWER_REQUEST_PENDING"
         const val ACTION_SHARING_STARTED = "com.qunking.qunview.SHARING_STARTED"
         const val ACTION_SHARING_STOPPED = "com.qunking.qunview.SHARING_STOPPED"
         const val ACTION_APPROVE_VIEWER = "com.qunking.qunview.APPROVE_VIEWER"

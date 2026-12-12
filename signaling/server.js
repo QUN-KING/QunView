@@ -1,7 +1,7 @@
 "use strict";
 
 const http = require("node:http");
-const { randomBytes, timingSafeEqual } = require("node:crypto");
+const { createHash, randomBytes, timingSafeEqual } = require("node:crypto");
 const net = require("node:net");
 const { WebSocketServer, WebSocket } = require("ws");
 
@@ -202,8 +202,24 @@ wss.on("connection", (socket, request) => {
         return send(socket, { type: "error", message: "Session creation rate limit exceeded; try again later" });
       }
       ipState.sessionCount += 1;
-      const ownerId = typeof msg.ownerId === "string" ? msg.ownerId : randomBytes(16).toString("hex");
-      const viewerToken = typeof msg.viewerToken === "string" ? msg.viewerToken : randomBytes(32).toString("hex");
+      const suppliedOwnerId = typeof msg.ownerId === "string" ? msg.ownerId : null;
+      const suppliedOwnerSecret = typeof msg.ownerSecret === "string" ? msg.ownerSecret : null;
+      if (suppliedOwnerId !== null) {
+        if (!/^[a-f0-9]{32}$/i.test(suppliedOwnerId) || !/^[a-f0-9]{64}$/i.test(suppliedOwnerSecret || "")) {
+          return send(socket, { type: "error", message: "Persistent owner authentication is required" });
+        }
+        const expectedOwnerId = createHash("sha256")
+          .update(Buffer.from(suppliedOwnerSecret, "hex"))
+          .digest("hex")
+          .slice(0, 32);
+        if (expectedOwnerId !== suppliedOwnerId.toLowerCase()) {
+          return send(socket, { type: "error", message: "Invalid persistent owner authentication" });
+        }
+      }
+      const ownerId = suppliedOwnerId || randomBytes(16).toString("hex");
+      const viewerToken = suppliedOwnerId
+        ? (typeof msg.viewerToken === "string" ? msg.viewerToken : "")
+        : randomBytes(32).toString("hex");
       if (!/^[a-f0-9]{32}$/i.test(ownerId) || !/^[a-f0-9]{64}$/i.test(viewerToken)) {
         return send(socket, { type: "error", message: "Invalid persistent owner identity" });
       }
